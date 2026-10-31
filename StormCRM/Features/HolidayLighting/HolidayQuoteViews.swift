@@ -169,13 +169,7 @@ struct HolidayQuoteEditor: View {
                 ForEach(model.catalog?.lightStyles ?? []) { style in Text(style.label).tag(style.key) }
             }
             HLColorField(value: model.selectionBinding(\.color))
-            Picker("Pricing", selection: model.selectionBinding(\.pricingMode, invalidatePreview: false)) {
-                if model.active.selections.style == "permanent" { Text("Permanent").tag("permanent") }
-                else { Text("Buy lights + labor").tag("buy"); Text("Lease").tag("lease"); Text("Labor only").tag("labor") }
-            }
-            if model.active.selections.pricingMode == "lease" {
-                Picker("Lease term", selection: model.selectionBinding(\.leaseYears, invalidatePreview: false)) { Text("1 year").tag(1); Text("3 years").tag(3); Text("5 years").tag(5) }
-            }
+            LabeledContent("Pricing", value: "Yearly service")
         } header: { stepHeader("Options", id: "options") }
     }
     @ViewBuilder private var designSection: some View {
@@ -196,7 +190,8 @@ struct HolidayQuoteEditor: View {
                 LabeledContent("Option total", value: detail.total.formatted(.currency(code: "USD")))
                 LabeledContent("Measured / billed length", value: "\(pricing.billedLengthFt.formatted(.number.precision(.fractionLength(1)))) ft")
                 if detail.discountTotal > 0 { LabeledContent("Discount", value: detail.discountTotal.formatted(.currency(code: "USD"))) }
-                LabeledContent("Reinstall", value: pricing.reinstallTotal.formatted(.currency(code: "USD")))
+                LabeledContent("Cancellation fee", value: pricing.cancellationFee.formatted(.currency(code: "USD")))
+                Text("Backend material cost only; no markup.").font(.caption).foregroundStyle(.secondary)
             }
         } header: { stepHeader("Price and line items", id: "price") }
     }

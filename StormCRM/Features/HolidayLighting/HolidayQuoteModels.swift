@@ -96,12 +96,11 @@ struct HLService: HLRecord, Identifiable {
 }
 struct HLSelections: HLRecord {
     var fields: [String: JSONValue] = [:]
-    var style: String { get { value("defaultLightStyleKey", fallback: "c9") } set { put("defaultLightStyleKey", newValue); put("installKind", newValue == "permanent" ? "permanent" : "temporary"); if newValue == "permanent" { pricingMode = "permanent" } else if pricingMode == "permanent" { pricingMode = "buy" } } }
+    var style: String { get { value("defaultLightStyleKey", fallback: "c9") } set { put("defaultLightStyleKey", newValue); put("installKind", newValue == "permanent" ? "permanent" : "temporary"); pricingMode = newValue == "permanent" ? "permanent" : "buy" } }
     var color: String { get { value("defaultColorPattern", fallback: "Warm White") } set { put("defaultColorPattern", newValue) } }
-    var pricingMode: String { get { value("pricingMode", fallback: style == "permanent" ? "permanent" : value("billingMode", fallback: "standard") == "labor_only" ? "labor" : "buy") } set { put("pricingMode", newValue); put("billingMode", "standard") } }
+    var pricingMode: String { get { style == "permanent" ? "permanent" : "buy" } set { put("pricingMode", style == "permanent" ? "permanent" : "buy"); put("billingMode", "standard") } }
     var completedSteps: [String] { get { value("completedSteps", fallback: []) } set { put("completedSteps", newValue) } }
     var notes: String { get { value("notes", fallback: "") } set { put("notes", newValue) } }
-    var leaseYears: Int { get { value("leaseContractYears", fallback: 1) } set { put("leaseContractYears", newValue) } }
     var services: [HLService] { get { value("customServices", fallback: []) } set { put("customServices", newValue) } }
     var adjustments: [String: HLAdjustment] { get { value("optionAdjustments", fallback: [:]) } set { put("optionAdjustments", newValue) } }
     var reinstallPrice: Double? { get { value("reinstallPrice", fallback: Optional<Double>.none) } set { put("reinstallPrice", newValue) } }
@@ -171,6 +170,7 @@ struct HLPricing: Decodable {
     struct Line: Decodable, Identifiable { let key: String; let name: String; let staffDetail: String; let purchaseTotal: Double; let leaseTotal: Double; let partsTotal: Double; let laborTotal: Double; var id: String { key } }
     let billedLengthFt: Double
     let reinstallTotal: Double
+    let cancellationFee: Double
     let year1MinimumApplied: Bool
     let permanentMinimumApplied: Bool
     let optionDetails: [String: Detail]

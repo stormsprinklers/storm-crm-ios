@@ -21,7 +21,7 @@ import Foundation
         let legacyTree = HLPlacement(fields: ["size": .string("xl")])
         precondition(legacyTree.strands == 4)
         let legacyLabor = HLSelections(fields: ["billingMode": .string("labor_only")])
-        precondition(legacyLabor.pricingMode == "labor")
+        precondition(legacyLabor.pricingMode == "buy")
         let feet = HLPoint.lengthFeet([HLPoint(lat: 0, lng: 0), HLPoint(lat: 0, lng: 0.001)])
         precondition(abs(feet - 364.8) < 0.2)
         precondition(HLPoint.lengthFeet([]) == 0)
@@ -36,10 +36,10 @@ import Foundation
         first.selections.completedSteps = ["design", "notes"]
         first.selections.adjustments["buy"] = HLAdjustment(lineItems: [HLQuoteLine(id: "labor", name: "Install", description: "Front roof", unitPrice: 45.5, kind: "labor")], partsPrice: 75.25, laborPrice: 42.5)
         var second = first
-        second.id = UUID().uuidString; second.label = "Lease"; second.selections.pricingMode = "lease"
+        second.id = UUID().uuidString; second.label = "Alternate service"; second.selections.pricingMode = "lease"
         second.measurements.segments[0].color = "Warm White"
         let options = try JSONDecoder().decode([HLDesign].self, from: JSONEncoder().encode([first, second]))
-        precondition(options[0].selections.pricingMode == "buy" && options[1].selections.pricingMode == "lease")
+        precondition(options[0].selections.pricingMode == "buy" && options[1].selections.pricingMode == "buy")
         precondition(options[0].measurements.segments[0].color == "Red / Green")
         precondition(options[1].measurements.segments[0].color == "Warm White")
         precondition(options[0].markup[0].points[0].x == 0.25)
@@ -75,6 +75,6 @@ import Foundation
         precondition(HLMapHitTesting.distance(CGPoint(x: -3, y: 4), to: CGPoint(x: 0, y: 0), end: CGPoint(x: 100, y: 0)) == 5)
         precondition(HLMapHitTesting.distance(CGPoint(x: 103, y: 4), to: CGPoint(x: 0, y: 0), end: CGPoint(x: 100, y: 0)) == 5)
         precondition(HLMapHitTesting.distance(CGPoint(x: 3, y: 4), to: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: 0)) == 5)
-        print("PASS: legacy fields, CRM-compatible measurements, independent options, photo markup, strands, and pricing selections")
+        print("PASS: legacy fields migrate to service pricing; measurements, independent options, photo markup, and strands remain compatible")
     }
 }
