@@ -169,7 +169,12 @@ struct HolidayQuoteEditor: View {
                 ForEach(model.catalog?.lightStyles ?? []) { style in Text(style.label).tag(style.key) }
             }
             HLColorField(value: model.selectionBinding(\.color))
-            LabeledContent("Pricing", value: "Yearly service")
+            LabeledContent(
+                "Pricing",
+                value: model.active.selections.style == "permanent"
+                    ? "One-time installation"
+                    : "Yearly service"
+            )
         } header: { stepHeader("Options", id: "options") }
     }
     @ViewBuilder private var designSection: some View {
@@ -190,8 +195,12 @@ struct HolidayQuoteEditor: View {
                 LabeledContent("Option total", value: detail.total.formatted(.currency(code: "USD")))
                 LabeledContent("Measured / billed length", value: "\(pricing.billedLengthFt.formatted(.number.precision(.fractionLength(1)))) ft")
                 if detail.discountTotal > 0 { LabeledContent("Discount", value: detail.discountTotal.formatted(.currency(code: "USD"))) }
-                LabeledContent("Cancellation fee", value: pricing.cancellationFee.formatted(.currency(code: "USD")))
-                Text("Backend material cost only; no markup.").font(.caption).foregroundStyle(.secondary)
+                if model.active.selections.style != "permanent" {
+                    LabeledContent("Cancellation fee", value: pricing.cancellationFee.formatted(.currency(code: "USD")))
+                    Text("Backend material cost only; no markup.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Permanent installed price. Backend material cost is internal only.").font(.caption).foregroundStyle(.secondary)
+                }
             }
         } header: { stepHeader("Price and line items", id: "price") }
     }

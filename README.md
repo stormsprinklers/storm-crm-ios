@@ -299,7 +299,7 @@ Phone connections refresh Twilio credentials before outbound calls and when retu
 
 ## Native holiday lighting quotes
 
-More → Holiday Lighting and New Estimate on holiday-company visits open the SwiftUI quote builder. It reads and edits the same CRM quote records: customer/property context, up to five independent designs, MapKit aerial measurements, peak allowances, connected strands, tree/bush strand counts and difficulty, colors, yearly service pricing, cancellation material cost, discounts, and custom services. Pricing is calculated by the CRM engine after saving.
+More → Holiday Lighting and New Estimate on holiday-company visits open the SwiftUI quote builder. It reads and edits the same CRM quote records: customer/property context, up to five independent designs, MapKit aerial measurements, peak allowances, connected strands, tree/bush strand counts and difficulty, colors, seasonal yearly-service pricing, one-time permanent-installation pricing, seasonal cancellation material cost, discounts, and custom services. Pricing is calculated by the CRM engine after saving.
 
 Property photos come from the camera, photo library or server-proxied Street View. Native photo markup is saved per option; the existing AI preview service generates the customer image. Saved source photos are private and company-scoped. Save conflicts return 409 so another device's newer edits are not overwritten. Estimates open the existing native estimate screens for presentation, approval and sending. Quote saves and previews require a network connection; unsaved changes prompt before leaving.
 
