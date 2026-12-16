@@ -79,8 +79,9 @@ struct CustomersListView: View {
             .customerHistoryDestinations()
             .sheet(isPresented: $showCreate) {
                 NavigationStack {
-                    NewCustomerView { _ in
+                    NewCustomerView { id in
                         showCreate = false
+                        navigationPath.append(CustomerListRoute.detail(id: id))
                         Task { await viewModel.load(api: env.apiClient, search: search) }
                     }
                 }
