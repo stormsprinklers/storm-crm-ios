@@ -28,6 +28,23 @@ final class MockProtocol: URLProtocol {
 
 @main struct APIClientChecks {
     @MainActor static func main() async throws {
+        let source = VoiceRegistrationTokenSource()
+        var firstStarted = false
+        var resumeFirst: CheckedContinuation<String?, Never>?
+        source.replace {
+            firstStarted = true
+            return await withCheckedContinuation { resumeFirst = $0 }
+        }
+        let pending = Task { await source.token() }
+        while !firstStarted { await Task.yield() }
+        source.replace { "replacement" }
+        let replacement = await source.token()
+        precondition(replacement == "replacement")
+        _ = source.clear()
+        resumeFirst?.resume(returning: "original")
+        let original = await pending.value
+        let cleared = await source.token()
+        precondition(original == "original" && cleared == nil)
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockProtocol.self]
         let store = TokenStore()
@@ -67,6 +84,6 @@ final class MockProtocol: URLProtocol {
             let _: Uploaded = try await api.get(path: "/api/test/stale")
             preconditionFailure("Old identity response escaped cancellation")
         } catch is CancellationError {} catch { preconditionFailure("Cancellation was converted to a user-facing network error: \(error)") }
-        print("PASS: multipart 401 refresh/retry, rotated tokens, refreshed role publication, stale identity cancellation")
+        print("PASS: VoIP provider replacement/logout lifetime, multipart 401 refresh/retry, rotated tokens/profile, checklist envelopes and stale identity cancellation")
     }
 }

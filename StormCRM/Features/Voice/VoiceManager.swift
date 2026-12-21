@@ -155,9 +155,10 @@ final class VoiceManager: ObservableObject {
     /// Register for incoming calls so the app rings on VoIP push (even when closed).
     func startIncomingCalls() {
         #if canImport(TwilioVoice) && canImport(PushKit) && canImport(CallKit)
-        IncomingCallCoordinator.shared.start { [weak self] in
-            guard let self else { return nil }
-            return try? await self.fetchTokenResponse().incomingRegistrationToken
+        let api = apiClient
+        IncomingCallCoordinator.shared.start { [api] in
+            let response: TokenResponse? = try? await api.post(path: APIPath.voiceTokenPath(platform: "ios"))
+            return response?.incomingRegistrationToken
         }
         #endif
     }

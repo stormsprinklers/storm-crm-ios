@@ -17,6 +17,8 @@ Compared native main 2be2499 with CRM main 3fa49b90. Scope is the app's existing
 
 - Company AI: mirror current company enablement and allowed roles; provide the CRM browser review/memory page so pending AI actions can be reviewed under the existing browser-session rules. No approval endpoint or permission checks are bypassed.
 
+- Crash feedback: downloaded the November 3 build-48 launch crash and October 30 build-46 messaging crash. Both symbolicated stacks fail in `VoiceManager.startIncomingCalls` weak token-provider capture, called by unisolated async registration. Confine registration/provider/device state to MainActor, retain provider snapshots across suspension, and capture APIClient instead of a weak VoiceManager. Provider replacement/logout regression check passes. Physical-device verification remains necessary.
+
 ## Areas inspected
 
 108 native API paths and 108 directly resolved HTTP method/path contracts; mobile authentication/company switching; schedules/visit timing and offline queues; customer/property records; checklist completion; price-book permissions; holiday option/photo/preview persistence; estimates/send/employee approval/financing/payment entry points; inbox media/read state; push and VoIP registration/caller/company routing.

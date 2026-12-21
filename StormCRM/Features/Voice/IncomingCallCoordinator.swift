@@ -26,12 +26,12 @@ final class IncomingCallCoordinator: NSObject, @unchecked Sendable {
     private var outgoingRinging = false
     private var callAudioActive = false
 
-    private var voipDeviceToken: Data?
-    private var accessTokenProvider: (() async -> String?)?
+    @MainActor private var voipDeviceToken: Data?
+    @MainActor private let tokenSource = VoiceRegistrationTokenSource()
     private var isConfigured = false
-    private var registeredAccessToken: String?
-    private var registrationGeneration = 0
-    private var registrationTask: Task<Void, Never>?
+    @MainActor private var registeredAccessToken: String?
+    @MainActor private var registrationGeneration = 0
+    @MainActor private var registrationTask: Task<Void, Never>?
 
     private var incomingDisplayLabel: String?
     private var activeCallInvite: CallInvite?
@@ -83,17 +83,16 @@ final class IncomingCallCoordinator: NSObject, @unchecked Sendable {
 
     /// Provide the Twilio access-token source and register this device for incoming calls.
     /// `accessTokenProvider` returns a fresh token (issued with a Push Credential grant).
-    func start(accessTokenProvider: @escaping () async -> String?) {
+    @MainActor func start(accessTokenProvider: @escaping @MainActor () async -> String?) {
         configure()
-        self.accessTokenProvider = accessTokenProvider
+        tokenSource.replace(with: accessTokenProvider)
         refreshRegistration()
     }
 
     /// Stop receiving incoming calls (e.g. on logout) and unregister the VoIP token from Twilio.
-    func stop() async {
-        let previousTokenProvider = accessTokenProvider
+    @MainActor func stop() async {
+        let previousTokenProvider = tokenSource.clear()
         registrationGeneration += 1
-        accessTokenProvider = nil
         // Finish any old registration before a different company's identity can register.
         await registrationTask?.value
         registrationTask = nil
@@ -108,7 +107,11 @@ final class IncomingCallCoordinator: NSObject, @unchecked Sendable {
 
     /// Refresh the Twilio registration with a new access token (call after token refresh).
     func refreshRegistration() {
-        guard accessTokenProvider != nil else { return }
+        Task { @MainActor in self.queueRegistration() }
+    }
+
+    @MainActor private func queueRegistration() {
+        guard tokenSource.isConfigured else { return }
         let previous = registrationTask
         registrationTask = Task {
             await previous?.value
@@ -118,13 +121,15 @@ final class IncomingCallCoordinator: NSObject, @unchecked Sendable {
 
     // MARK: - Twilio registration
 
-    private func registerWithTwilio() async {
+    @MainActor private func registerWithTwilio() async {
         let generation = registrationGeneration
         guard let voipDeviceToken else {
             await notifyVoIPRegistration(succeeded: false, message: "Waiting for VoIP push token from iOS")
             return
         }
-        guard let token = await accessTokenProvider?() else {
+        let suppliedToken = await tokenSource.token()
+        guard generation == registrationGeneration else { return }
+        guard let token = suppliedToken else {
             await notifyVoIPRegistration(succeeded: false, message: "Voice token unavailable for registration")
             return
         }
@@ -307,17 +312,26 @@ extension IncomingCallCoordinator: PKPushRegistryDelegate {
         for type: PKPushType
     ) {
         guard type == .voIP else { return }
-        voipDeviceToken = pushCredentials.token
-        refreshRegistration()
+        let token = pushCredentials.token
+        Task { @MainActor in
+            self.voipDeviceToken = token
+            self.queueRegistration()
+        }
     }
 
     func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenFor type: PKPushType) {
         guard type == .voIP else { return }
-        if let token = registeredAccessToken, let deviceToken = voipDeviceToken {
-            Task { await self.unregisterFromTwilio(token: token, deviceToken: deviceToken) }
+        Task { @MainActor in
+            self.registrationGeneration += 1
+            let deviceToken = self.voipDeviceToken
+            self.voipDeviceToken = nil
+            await self.registrationTask?.value
+            self.registrationTask = nil
+            if let token = self.registeredAccessToken, let deviceToken {
+                await self.unregisterFromTwilio(token: token, deviceToken: deviceToken)
+            }
+            self.registeredAccessToken = nil
         }
-        registeredAccessToken = nil
-        voipDeviceToken = nil
     }
 
     func pushRegistry(
