@@ -11,6 +11,8 @@ final class AuthManager: ObservableObject {
     @Published private(set) var isSwitchingCompany = false
     @Published var companySwitchError: String?
 
+    var prepareSession: ((UserDTO) throws -> Void)?
+
     private let tokenStore: TokenStore
     private let apiClient: APIClient
 
@@ -32,6 +34,12 @@ final class AuthManager: ObservableObject {
     }
 
     private static let userStorageKey = "stormcrm.user"
+
+    func applyRefreshedUser(_ user: UserDTO) {
+        guard isAuthenticated, self.user?.id == user.id else { return }
+        self.user = user
+        persistUser(user)
+    }
 
     private func persistUser(_ user: UserDTO?) {
         if let user, let data = try? JSONEncoder().encode(user) {
@@ -76,7 +84,7 @@ final class AuthManager: ObservableObject {
                let refresh = response.refreshToken,
                let expiresIn = response.expiresIn,
                let user = response.user {
-                applySession(accessToken: access, refreshToken: refresh, expiresIn: expiresIn, user: user)
+                try applySession(accessToken: access, refreshToken: refresh, expiresIn: expiresIn, user: user)
             } else {
                 lastError = "Unexpected login response"
             }
@@ -103,7 +111,7 @@ final class AuthManager: ObservableObject {
                 authenticated: false
             )
             pendingMfa = nil
-            applySession(
+            try applySession(
                 accessToken: response.accessToken,
                 refreshToken: response.refreshToken,
                 expiresIn: response.expiresIn,
@@ -155,7 +163,7 @@ final class AuthManager: ObservableObject {
             body: CompanySwitchRequest(userId: userId, deviceName: UIDevice.current.name)
         )
         apiClient.invalidateInFlightRequests()
-        applySession(accessToken: response.accessToken, refreshToken: response.refreshToken,
+        try applySession(accessToken: response.accessToken, refreshToken: response.refreshToken,
                      expiresIn: response.expiresIn, user: response.user)
         if let oldRefreshToken {
             _ = try? await apiClient.post(path: APIPath.mobileLogout,
@@ -168,7 +176,8 @@ final class AuthManager: ObservableObject {
         refreshToken: String,
         expiresIn: Int,
         user: UserDTO
-    ) {
+    ) throws {
+        try prepareSession?(user)
         tokenStore.save(
             accessToken: accessToken,
             refreshToken: refreshToken,
@@ -199,6 +208,7 @@ final class AuthManager: ObservableObject {
                 authenticated: true
             ) as EmptyResponse
         }
+        apiClient.invalidateInFlightRequests()
         tokenStore.clear()
         user = nil
         persistUser(nil)
@@ -221,6 +231,7 @@ final class AuthManager: ObservableObject {
 
     /// Clears local auth when the server rejects the refresh token (no remote logout call).
     func handleSessionInvalidated() {
+        apiClient.invalidateInFlightRequests()
         tokenStore.clear()
         user = nil
         persistUser(nil)

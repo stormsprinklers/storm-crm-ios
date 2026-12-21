@@ -5,6 +5,10 @@
 # https://developer.apple.com/documentation/xcode/writing-custom-build-scripts
 set -euo pipefail
 
+echo "Checking native API transport and CRM-compatible quote models…"
+sh "$CI_PRIMARY_REPOSITORY_PATH/NativeTests/run-api-client-checks.sh"
+sh "$CI_PRIMARY_REPOSITORY_PATH/NativeTests/run-holiday-model-checks.sh"
+
 echo "Installing XcodeGen…"
 brew install xcodegen
 

@@ -61,9 +61,9 @@ final class VisitDetailViewModel: ObservableObject {
             visit = try JSONCoding.makeDecoder().decode(VisitDetailDTO.self, from: visitData)
             if let checklistData = try? await api.getData(path: APIPath.visitChecklists(visitId)) {
                 OfflineVisitDetailStore.saveChecklistsJSON(checklistData, visitId: visitId)
-                checklists = (try? JSONCoding.makeDecoder().decode([ChecklistDTO].self, from: checklistData)) ?? []
+                checklists = (try? JSONCoding.makeDecoder().decode(ChecklistListResponse.self, from: checklistData).checklists) ?? []
             } else {
-                checklists = (try? await api.get(path: APIPath.visitChecklists(visitId))) ?? checklists
+                checklists = (try? await api.getVisitChecklists(visitId)) ?? checklists
             }
             timeEvents = (try? await api.get(path: APIPath.visitTime(visitId))) ?? []
 
@@ -74,6 +74,15 @@ final class VisitDetailViewModel: ObservableObject {
                 )
             }
         } catch {
+            guard !Task.isCancelled else { return }
+            if let apiError = error as? APIError {
+                switch apiError {
+                case .unauthorized, .forbidden:
+                    visit = nil; checklists = []; timeEvents = []; customerHistory = nil
+                    self.error = apiError.message; return
+                default: break
+                }
+            }
             if useCache() {
                 actionMessage = "Showing cached visit — some details may be out of date."
             } else {
@@ -222,7 +231,7 @@ final class VisitDetailViewModel: ObservableObject {
                 path: APIPath.visitChecklistItem(visitId, checklistId: checklistId, itemId: itemId),
                 body: Body(response: response)
             )
-            checklists = (try? await api.get(path: APIPath.visitChecklists(visitId))) ?? checklists
+            checklists = (try? await api.getVisitChecklists(visitId)) ?? checklists
         } catch {
             if offlineSync?.isOnline == false || isLikelyOffline(error) {
                 if let data = try? JSONCoding.makeEncoder().encode(Body(response: response)) {
@@ -315,7 +324,7 @@ final class VisitDetailViewModel: ObservableObject {
             let _: EmptyResponse = try await api.post(
                 path: APIPath.visitChecklistComplete(visitId, checklistId: checklistId)
             )
-            checklists = (try? await api.get(path: APIPath.visitChecklists(visitId))) ?? checklists
+            checklists = (try? await api.getVisitChecklists(visitId)) ?? checklists
             actionMessage = "Checklist completed"
         } catch {
             actionMessage = (error as? APIError)?.message ?? error.localizedDescription
@@ -333,7 +342,7 @@ final class VisitDetailViewModel: ObservableObject {
                 path: APIPath.visitChecklists(visitId),
                 body: Body(templateId: templateId)
             )
-            checklists = (try? await api.get(path: APIPath.visitChecklists(visitId))) ?? checklists
+            checklists = (try? await api.getVisitChecklists(visitId)) ?? checklists
             actionMessage = "Checklist added"
         } catch {
             actionMessage = (error as? APIError)?.message ?? error.localizedDescription
@@ -746,6 +755,7 @@ struct VisitDetailView: View {
     private var visitChecklistSection: some View {
         VisitChecklistLauncherSection(
             checklists: viewModel.checklists,
+            attachments: viewModel.visit?.attachments ?? [],
             onSaveItem: { checklistId, itemId, response in
                 await viewModel.saveChecklistItem(
                     api: env.apiClient,

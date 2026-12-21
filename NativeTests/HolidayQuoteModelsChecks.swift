@@ -56,13 +56,15 @@ import Foundation
         precondition(options[0].previewPrompt == "Warm white roofline; leave trees unlit.")
         precondition(options[1].measurements.strands[0].segmentIDs == ["run-a"])
         var service = HLService(); service.name = "Wreath"; service.quantity = 2; service.unitPrice = 40
-        var selections = HLSelections(); selections.services = [service]; selections.reinstallPrice = nil
+        var selections = HLSelections(); selections.strandColor = "White"; selections.put("pricingSnapshot", ["C9": ["unitPrice": 4.59]])
+         selections.services = [service]; selections.reinstallPrice = nil
         selections.style = "permanent"
         precondition(selections.pricingMode == "permanent")
         selections.style = "c7"
         precondition(selections.pricingMode == "buy")
         let selected = try JSONDecoder().decode(HLSelections.self, from: JSONEncoder().encode(selections))
         precondition(selected.services[0].quantity == 2 && selected.reinstallPrice == nil)
+        precondition(selected.strandColor == "White" && selected.fields["pricingSnapshot"] != nil)
         if let path = CommandLine.arguments.dropFirst().first {
             var root = HLSelections()
             root.put("designOptions", options); root.put("activeDesignOptionId", options[1].id)

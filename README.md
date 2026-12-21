@@ -304,3 +304,15 @@ More → Holiday Lighting and New Estimate on holiday-company visits open the Sw
 Property photos come from the camera, photo library or server-proxied Street View. Native photo markup is saved per option; the existing AI preview service generates the customer image. Saved source photos are private and company-scoped. Save conflicts return 409 so another device's newer edits are not overwritten. Estimates open the existing native estimate screens for presentation, approval and sending. Quote saves and previews require a network connection; unsaved changes prompt before leaving.
 
 Run `sh NativeTests/run-holiday-model-checks.sh` to check native model round-trips and geometry without a simulator. The backend `native-builder.test.ts` suite also checks an actual payload emitted by these Swift models against CRM pricing and option parsing.
+
+### CRM compatibility checks before release
+
+Fetch the current CRM and iOS `main` branches, then run:
+
+```sh
+python3 NativeTests/check-crm-routes.py /path/to/irrigationcrm
+sh NativeTests/run-api-client-checks.sh
+sh NativeTests/run-holiday-model-checks.sh
+```
+
+The route check verifies paths and directly resolved HTTP methods against the CRM source. Transport checks exercise authenticated multipart retry, token/profile refresh, stale-account cancellation, and current/legacy checklist envelopes. Quote checks preserve unknown CRM fields, including pricing snapshots and strand colors. Xcode Cloud runs the native checks before archiving. These checks complement physical-device calling, push, camera, payment, and map tests; they do not simulate provider delivery.

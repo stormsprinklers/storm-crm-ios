@@ -24,6 +24,7 @@ final class APIClient {
 
     /// Called on the main actor when the refresh token is rejected and the local session was cleared.
     var onSessionInvalidated: (@MainActor () -> Void)?
+    var onSessionRefreshed: (@MainActor (UserDTO) -> Void)?
 
     init(tokenStore: TokenStore, session: URLSession? = nil) {
         self.tokenStore = tokenStore
@@ -53,6 +54,11 @@ final class APIClient {
     ) async throws -> T {
         let request = try await buildRequest(path: path, method: "GET", query: query, authenticated: authenticated)
         return try await perform(request)
+    }
+
+    func getVisitChecklists(_ visitId: String) async throws -> [ChecklistDTO] {
+        let response: ChecklistListResponse = try await get(path: APIPath.visitChecklists(visitId))
+        return response.checklists
     }
 
     func getData(
@@ -253,7 +259,6 @@ final class APIClient {
         mimeType: String,
         fieldName: String = "file"
     ) async throws -> Data {
-        let generation = currentIdentityGeneration()
         let boundary = UUID().uuidString
         var request = try await buildRequest(path: path, method: "POST", query: query, authenticated: true)
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -266,13 +271,7 @@ final class APIClient {
         body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
         request.httpBody = body
 
-        let (data, response) = try await session.data(for: request)
-        try checkIdentity(generation)
-        guard let http = response as? HTTPURLResponse else { throw APIError.server("No response") }
-        guard (200...299).contains(http.statusCode) else {
-            throw parseError(data: data, status: http.statusCode)
-        }
-        return data
+        return try await performData(request)
     }
 
     private func buildRequest(
@@ -344,6 +343,8 @@ final class APIClient {
                 throw parseError(data: data, status: http.statusCode)
             }
             return data
+        } catch is CancellationError {
+            throw CancellationError()
         } catch let error as APIError {
             throw error
         } catch {
@@ -368,6 +369,7 @@ final class APIClient {
                 refreshToken: response.refreshToken,
                 expiresIn: response.expiresIn
             )
+            await onSessionRefreshed?(response.user)
             return response
         } catch {
             if Self.shouldInvalidateSession(after: error) {

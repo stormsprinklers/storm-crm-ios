@@ -434,6 +434,7 @@ struct VisitChecklistLauncherSection: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var branding: CompanyBranding
     let checklists: [ChecklistDTO]
+    var attachments: [AttachmentDTO] = []
     let onSaveItem: (String, String, JSONValue) async -> Void
     let onComplete: (String) async -> Void
     let onAssignTemplate: (String) async -> Void
@@ -514,6 +515,7 @@ struct VisitChecklistLauncherSection: View {
                 ScrollView {
                     VisitChecklistsSection(
                         checklists: checklists,
+                        attachments: attachments,
                         embedded: true,
                         onSaveItem: onSaveItem,
                         onComplete: onComplete

@@ -82,6 +82,8 @@ struct RootView: View {
                         .onChange(of: scenePhase) { _, phase in
                             guard phase == .active else { return }
                             Task {
+                                try? await auth.refreshIfNeeded()
+                                await env.branding.load(api: env.apiClient)
                                 await PushNotificationManager.shared.requestAuthorizationIfNeeded()
                                 await PushNotificationManager.shared.syncToken(api: env.apiClient)
                                 await env.voice.refreshIncomingCalls()

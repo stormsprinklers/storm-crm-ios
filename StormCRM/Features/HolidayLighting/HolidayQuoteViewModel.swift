@@ -70,6 +70,17 @@ final class HolidayQuoteViewModel: ObservableObject {
     func selectionBinding<T>(_ keyPath: WritableKeyPath<HLSelections, T>, invalidatePreview: Bool = true) -> Binding<T> {
         Binding(get: { self.active.selections[keyPath: keyPath] }, set: { value in self.edit(invalidatePreview: invalidatePreview) { $0.selections[keyPath: keyPath] = value } })
     }
+    func setColor(_ color: String) {
+        edit { option in
+            option.selections.color = color
+            var segments = option.measurements.segments
+            for index in segments.indices { segments[index].color = color }
+            option.measurements.segments = segments
+            var placements = option.measurements.placements
+            for index in placements.indices { placements[index].color = color }
+            option.measurements.placements = placements
+        }
+    }
     func selectOption(_ id: String) { guard id != activeID, options.contains(where: { $0.id == id }) else { return }; activeID = id; pricing = pricingByOption[id] }
     func addOption(copy: Bool) {
         guard options.count < 5 else { return }

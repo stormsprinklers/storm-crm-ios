@@ -168,7 +168,10 @@ struct HolidayQuoteEditor: View {
             Picker("Default bulbs", selection: model.selectionBinding(\.style)) {
                 ForEach(model.catalog?.lightStyles ?? []) { style in Text(style.label).tag(style.key) }
             }
-            HLColorField(value: model.selectionBinding(\.color))
+            HLColorField(value: Binding(get: { model.active.selections.color }, set: { model.setColor($0) }))
+            Picker("Strand color", selection: model.selectionBinding(\.strandColor, invalidatePreview: false)) {
+                ForEach(["Black", "White", "Green"], id: \.self) { Text($0).tag($0) }
+            }
             LabeledContent(
                 "Pricing",
                 value: model.active.selections.style == "permanent"

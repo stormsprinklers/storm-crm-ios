@@ -6,10 +6,14 @@ final class ScheduleViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var error: String?
 
+    private var loadGeneration = 0
+
     func load(api: APIClient, around date: Date = Date(), offlineSync: OfflineSyncManager? = nil) async {
+        loadGeneration += 1
+        let generation = loadGeneration
         isLoading = true
         error = nil
-        defer { isLoading = false }
+        defer { if generation == loadGeneration { isLoading = false } }
 
         let calendar = Calendar.current
         let weekStart = calendar.dateInterval(of: .weekOfYear, for: date)?.start
@@ -29,16 +33,26 @@ final class ScheduleViewModel: ObservableObject {
         }
 
         do {
-            jobs = try await api.get(
+            let response: [VisitDTO] = try await api.get(
                 path: APIPath.mobileSchedule,
                 query: [
                     URLQueryItem(name: "start", value: APIDateFormatting.queryString(from: rangeStart)),
                     URLQueryItem(name: "end", value: APIDateFormatting.queryString(from: rangeEnd)),
                 ]
             )
+            guard generation == loadGeneration, !Task.isCancelled else { return }
+            jobs = response
             offlineSync?.cacheVisits(jobs)
             offlineSync?.prefetchNearbyVisitDetails(from: jobs, api: api)
         } catch {
+            guard generation == loadGeneration, !Task.isCancelled else { return }
+            if let apiError = error as? APIError {
+                switch apiError {
+                case .unauthorized, .forbidden:
+                    jobs = []; self.error = apiError.message; return
+                default: break
+                }
+            }
             let cached = offlineSync?.cachedVisits(from: rangeStart, to: rangeEnd) ?? []
             if !cached.isEmpty {
                 jobs = cached
@@ -59,7 +73,7 @@ final class ScheduleViewModel: ObservableObject {
     }
 
     func matchesEmployee(_ job: VisitDTO, _ employeeId: String) -> Bool {
-        employeeId.isEmpty || job.assignedUser?.id == employeeId
+        employeeId.isEmpty || job.assignedUser?.id == employeeId || job.assignedUsers?.contains(where: { $0.id == employeeId }) == true
     }
 }
 
@@ -176,6 +190,7 @@ struct ScheduleWeekStrip: View {
 }
 
 struct ScheduleView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var env: AppEnvironment
     @StateObject private var viewModel = ScheduleViewModel()
 
@@ -274,6 +289,12 @@ struct ScheduleView: View {
             .refreshable { await reload() }
             .task { await loadInitial() }
             .onAppear { consumePendingDeepLink() }
+            .onChange(of: env.selectedTab) { _, tab in
+                if tab == .schedule { Task { await reload() } }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await reload() } }
+            }
             .onChange(of: env.deepLinkNavigation) { _, _ in
                 consumePendingDeepLink()
             }

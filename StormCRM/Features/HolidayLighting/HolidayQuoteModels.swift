@@ -98,6 +98,7 @@ struct HLSelections: HLRecord {
     var fields: [String: JSONValue] = [:]
     var style: String { get { value("defaultLightStyleKey", fallback: "c9") } set { put("defaultLightStyleKey", newValue); put("installKind", newValue == "permanent" ? "permanent" : "temporary"); pricingMode = newValue == "permanent" ? "permanent" : "buy" } }
     var color: String { get { value("defaultColorPattern", fallback: "Warm White") } set { put("defaultColorPattern", newValue) } }
+    var strandColor: String { get { value("strandColor", fallback: "Green") } set { put("strandColor", newValue) } }
     var pricingMode: String { get { style == "permanent" ? "permanent" : "buy" } set { put("pricingMode", style == "permanent" ? "permanent" : "buy"); put("billingMode", "standard") } }
     var completedSteps: [String] { get { value("completedSteps", fallback: []) } set { put("completedSteps", newValue) } }
     var notes: String { get { value("notes", fallback: "") } set { put("notes", newValue) } }

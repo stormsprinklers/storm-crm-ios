@@ -135,11 +135,31 @@ final class AppEnvironment: ObservableObject {
             auth?.handleSessionInvalidated()
         }
 
+        apiClient.onSessionRefreshed = { [weak auth] user in
+            auth?.applyRefreshedUser(user)
+        }
+
         self.branding = CompanyBranding()
 
         self.voice = VoiceManager(apiClient: apiClient, auth: auth)
 
         self.offlineSync = OfflineSyncManager(modelContainer: modelContainer)
+
+        // Bind cached data and queued writes to one account, including logout/login.
+        let ownerKey = "stormcrm.offline.accountOwner"
+        if UserDefaults.standard.string(forKey: ownerKey) == nil, let existing = auth.user {
+            UserDefaults.standard.set("\(existing.companyId):\(existing.id)", forKey: ownerKey)
+        }
+        auth.prepareSession = { [weak self] user in
+            guard let self else { return }
+            let owner = "\(user.companyId):\(user.id)"
+            if UserDefaults.standard.string(forKey: ownerKey) != owner {
+                try self.offlineSync.clearCachesForCompanySwitch()
+                self.branding.reset()
+                self.selectedTab = .dashboard
+                UserDefaults.standard.set(owner, forKey: ownerKey)
+            }
+        }
 
         enRouteLocation.configure(api: apiClient, location: location)
         deviceLocation.configure(api: apiClient, location: location)

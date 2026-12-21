@@ -2,6 +2,7 @@ import SwiftUI
 
 struct VisitChecklistsSection: View {
     let checklists: [ChecklistDTO]
+    var attachments: [AttachmentDTO] = []
     var embedded: Bool = false
     let onSaveItem: (String, String, JSONValue) async -> Void
     let onComplete: (String) async -> Void
@@ -41,7 +42,7 @@ struct VisitChecklistsSection: View {
                                 }
                             }
                             ForEach(checklist.items) { item in
-                                ChecklistItemRow(item: item) { response in
+                                ChecklistItemRow(item: item, attachments: attachments) { response in
                                     await onSaveItem(checklist.id, item.id, response)
                                 }
                             }
@@ -62,57 +63,85 @@ struct VisitChecklistsSection: View {
 
 private struct ChecklistItemRow: View {
     let item: ChecklistItemDTO
+    let attachments: [AttachmentDTO]
     let onSave: (JSONValue) async -> Void
     @State private var textResponse = ""
+    @State private var saving = false
 
+    private var selectedValues: [String] {
+        guard case .array(let values) = item.response?["values"] else { return [] }
+        return values.compactMap { if case .string(let value) = $0 { return value }; return nil }
+    }
+    private func save(_ response: JSONValue) {
+        guard !saving else { return }
+        saving = true
+        Task { await onSave(response); saving = false }
+    }
+    private var selectedValue: String {
+        if case .string(let value) = item.response?["value"] { return value }
+        return ""
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(item.label + (item.required == true ? " *" : "")).font(.subheadline)
             switch item.type?.uppercased() {
-            case "TEXT", "TEXTAREA", "SHORT_TEXT", "LONG_TEXT":
-                Text(item.label).font(.subheadline)
+            case "NOTE", "TEXT", "TEXTAREA", "SHORT_TEXT", "LONG_TEXT":
                 TextField("Response", text: $textResponse, axis: .vertical)
-                    .lineLimit(2...4)
-                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(2...4).textFieldStyle(.roundedBorder)
                     .onAppear {
-                        if case .string(let value) = item.response {
-                            textResponse = value
-                        }
+                        if case .string(let text) = item.response?["text"] { textResponse = text }
+                        else if case .string(let text) = item.response { textResponse = text }
                     }
-                Button("Save") {
-                    Task { await onSave(.string(textResponse)) }
-                }
-                .font(.caption)
-                .disabled(textResponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Save") { save(.object(["text": .string(textResponse)])) }
             case "NUMBER":
-                Text(item.label).font(.subheadline)
-                TextField("Number", text: $textResponse)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
+                TextField("Number", text: $textResponse).keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
                     .onAppear {
-                        if case .number(let value) = item.response {
-                            textResponse = String(value)
-                        }
+                        if case .number(let value) = item.response?["value"] { textResponse = String(value) }
+                        else if case .number(let value) = item.response { textResponse = String(value) }
                     }
                 Button("Save") {
-                    if let number = Double(textResponse) {
-                        Task { await onSave(.number(number)) }
-                    }
+                    if let number = Double(textResponse), number.isFinite { save(.object(["value": .number(number)])) }
+                }.disabled(Double(textResponse)?.isFinite != true)
+            case "PASS_FLAG_FAIL":
+                Picker("Result", selection: Binding(get: { selectedValue }, set: { save(.object(["value": .string($0)])) })) {
+                    Text("Choose").tag("")
+                    Text("Pass").tag("pass"); Text("Flag").tag("flag"); Text("Fail").tag("fail")
+                }.pickerStyle(.menu)
+            case "SELECT_ONE":
+                Picker("Response", selection: Binding(get: { selectedValue }, set: { save(.object(["value": .string($0)])) })) {
+                    Text("Choose").tag("")
+                    ForEach(item.options ?? []) { Text($0.label).tag($0.value) }
                 }
-                .font(.caption)
+            case "MULTI_SELECT":
+                ForEach(item.options ?? []) { option in
+                    Toggle(option.label, isOn: Binding(get: { selectedValues.contains(option.value) }, set: { checked in
+                        var next = Set(selectedValues)
+                        if checked { next.insert(option.value) } else { next.remove(option.value) }
+                        save(.object(["values": .array(next.sorted().map(JSONValue.string))]))
+                    }))
+                }
+            case "MEDIA":
+                if attachments.isEmpty { Text("Add photos to the visit, then reopen this checklist.").font(.caption).foregroundStyle(.secondary) }
+                ForEach(attachments) { attachment in
+                    Toggle(attachment.fileName, isOn: Binding(get: {
+                        guard case .array(let ids) = item.response?["attachmentIds"] else { return false }
+                        return ids.contains(.string(attachment.id))
+                    }, set: { checked in
+                        var ids: [JSONValue] = []
+                        if case .array(let stored) = item.response?["attachmentIds"] { ids = stored }
+                        ids.removeAll { $0 == .string(attachment.id) }
+                        if checked { ids.append(.string(attachment.id)) }
+                        save(.object(["attachmentIds": .array(ids)]))
+                    }))
+                }
+            case "CHECKBOX":
+                Toggle("Done", isOn: Binding(get: { item.isCompleted }, set: { save(.object(["checked": .bool($0)])) }))
             default:
-                Toggle(isOn: Binding(
-                    get: { item.isCompleted },
-                    set: { newValue in
-                        Task { await onSave(.bool(newValue)) }
-                    }
-                )) {
-                    Text(item.label)
-                }
+                Text("This checklist item type is not supported.").font(.caption).foregroundStyle(.secondary)
             }
-            if let help = item.helpText, !help.isEmpty {
-                Text(help).font(.caption).foregroundStyle(.secondary)
-            }
-        }
+            if let help = item.helpText, !help.isEmpty { Text(help).font(.caption).foregroundStyle(.secondary) }
+            if saving { ProgressView() }
+        }.disabled(saving)
     }
 }
 

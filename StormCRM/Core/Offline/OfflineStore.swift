@@ -169,6 +169,10 @@ enum VisitOfflineCodec {
            let object = try? JSONSerialization.jsonObject(with: data) {
             dict["assignedUser"] = object
         }
+        if let assignedUsers = visit.assignedUsers, let data = try? JSONCoding.makeEncoder().encode(assignedUsers),
+           let object = try? JSONSerialization.jsonObject(with: data) {
+            dict["assignedUsers"] = object
+        }
         if let crew = visit.crew, let data = try? JSONCoding.makeEncoder().encode(crew),
            let object = try? JSONSerialization.jsonObject(with: data) {
             dict["crew"] = object

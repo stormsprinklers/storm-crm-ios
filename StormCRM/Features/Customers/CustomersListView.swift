@@ -6,10 +6,14 @@ final class CustomersListViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var error: String?
 
+    private var loadGeneration = 0
+
     func load(api: APIClient, search: String) async {
+        loadGeneration += 1
+        let generation = loadGeneration
         isLoading = true
         error = nil
-        defer { isLoading = false }
+        defer { if generation == loadGeneration { isLoading = false } }
 
         var query: [URLQueryItem] = [URLQueryItem(name: "status", value: "ALL")]
         let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -22,8 +26,10 @@ final class CustomersListViewModel: ObservableObject {
                 path: APIPath.customers,
                 query: query
             )
+            guard generation == loadGeneration, !Task.isCancelled else { return }
             customers = response.customers
         } catch {
+            guard generation == loadGeneration, !Task.isCancelled else { return }
             self.error = (error as? APIError)?.message ?? error.localizedDescription
             customers = []
         }
@@ -31,6 +37,7 @@ final class CustomersListViewModel: ObservableObject {
 }
 
 struct CustomersListView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var env: AppEnvironment
     @StateObject private var viewModel = CustomersListViewModel()
     @State private var search = ""
@@ -88,6 +95,12 @@ struct CustomersListView: View {
             }
             .refreshable { await viewModel.load(api: env.apiClient, search: search) }
             .task { await viewModel.load(api: env.apiClient, search: search) }
+            .onChange(of: env.selectedTab) { _, tab in
+                if tab == .customers { Task { await viewModel.load(api: env.apiClient, search: search) } }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active && env.selectedTab == .customers { Task { await viewModel.load(api: env.apiClient, search: search) } }
+            }
             .onChange(of: env.deepLinkNavigation) { _, navigation in
                 guard let navigation else { return }
                 if case .customer(let customerId) = navigation {

@@ -17,6 +17,7 @@ struct VisitDTO: Decodable, Identifiable, Hashable {
     let property: PropertySummary?
     let serviceArea: NamedColor?
     let assignedUser: NamedColor?
+    let assignedUsers: [NamedColor]?
     let crew: NamedColor?
     let subtotal: Double?
     let total: Double?
@@ -26,7 +27,7 @@ struct VisitDTO: Decodable, Identifiable, Hashable {
     enum CodingKeys: String, CodingKey {
         case id, title, startAt, endAt, division, status, tags, isCallback
         case address, city, state, zip, customer, property, serviceArea
-        case assignedUser, crew, subtotal, total, enRouteEtaSeconds, enRouteEtaAt
+        case assignedUser, assignedUsers, crew, subtotal, total, enRouteEtaSeconds, enRouteEtaAt
     }
 
     init(from decoder: Decoder) throws {
@@ -47,6 +48,7 @@ struct VisitDTO: Decodable, Identifiable, Hashable {
         property = try container.decodeIfPresent(PropertySummary.self, forKey: .property)
         serviceArea = try container.decodeIfPresent(NamedColor.self, forKey: .serviceArea)
         assignedUser = try container.decodeIfPresent(NamedColor.self, forKey: .assignedUser)
+        assignedUsers = try container.decodeIfPresent([NamedColor].self, forKey: .assignedUsers)
         crew = try container.decodeIfPresent(NamedColor.self, forKey: .crew)
         subtotal = try container.decodeFlexibleDouble(forKey: .subtotal)
         total = try container.decodeFlexibleDouble(forKey: .total)
@@ -572,6 +574,17 @@ struct ChecklistTemplateDTO: Decodable, Identifiable, Hashable {
     let requiredForCompletion: Bool?
 }
 
+/// Current CRM wraps visit checklists; older cached versions stored a bare array.
+struct ChecklistListResponse: Decodable {
+    let checklists: [ChecklistDTO]
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let legacy = try? container.decode([ChecklistDTO].self) { checklists = legacy }
+        else { checklists = try container.decode(Envelope.self).checklists }
+    }
+    private struct Envelope: Decodable { let checklists: [ChecklistDTO] }
+}
+
 struct ChecklistDTO: Decodable, Identifiable {
     let id: String
     let templateId: String?
@@ -597,8 +610,13 @@ struct ChecklistItemDTO: Decodable, Identifiable {
     let sortOrder: Int?
     let response: JSONValue?
     let completedAt: String?
+    struct Option: Decodable, Identifiable { let value: String; let label: String; var id: String { value } }
+    let options: [Option]?
+    let required: Bool?
+    let config: JSONValue?
 
     var isCompleted: Bool {
+        if case .bool(let checked) = response?["checked"] { return checked }
         if completedAt != nil { return true }
         if case .bool(let value) = response { return value }
         if case .string(let value) = response { return !value.isEmpty }

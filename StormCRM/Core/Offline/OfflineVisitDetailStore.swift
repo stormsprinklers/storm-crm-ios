@@ -54,7 +54,7 @@ enum OfflineVisitDetailStore {
 
     static func cachedChecklists(visitId: String) -> [ChecklistDTO] {
         guard let data = checklistsJSON(visitId: visitId) else { return [] }
-        return (try? JSONCoding.makeDecoder().decode([ChecklistDTO].self, from: data)) ?? []
+        return (try? JSONCoding.makeDecoder().decode(ChecklistListResponse.self, from: data).checklists) ?? []
     }
 
     static func patchVisitJSON(id: String, mutate: (inout [String: Any]) -> Void) {
