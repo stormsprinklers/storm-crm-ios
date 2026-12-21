@@ -67,12 +67,14 @@ struct MoreView: View {
                         Label("Phone connection", systemImage: "phone.connection")
                     }
 
+                    if branding.aiEnabled, let role = auth.user?.role, UserRoles.canUseAI(role) {
                     NavigationLink {
                         StormAiChatView()
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Label(branding.aiName, systemImage: "sparkles")
                         }
+                    }
                     }
 
                     NavigationLink {

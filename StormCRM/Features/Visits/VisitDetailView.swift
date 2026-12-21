@@ -507,6 +507,7 @@ struct VisitDetailView: View {
         .navigationTitle("Visit")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if branding.aiEnabled, let role = env.auth.user?.role, UserRoles.canUseAI(role) {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink {
                     StormAiChatView(visitId: visitId)
@@ -514,6 +515,7 @@ struct VisitDetailView: View {
                     Image(systemName: "sparkles")
                         .accessibilityLabel(branding.aiName)
                 }
+            }
             }
             if env.auth.user != nil {
                 ToolbarItem(placement: .topBarTrailing) {

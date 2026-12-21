@@ -2,6 +2,7 @@ import Foundation
 
 struct CompanyBrandingDTO: Decodable {
     let name: String?
+    let showStormAiFab: Bool?
     let brandLogoUrl: String?
     let irrigationFeaturesEnabled: Bool?
     let holidayLightingFeaturesEnabled: Bool?
@@ -48,6 +49,7 @@ final class CompanyBranding: ObservableObject {
     @Published private(set) var privacyPolicyURL: URL?
     @Published private(set) var isLoaded = false
 
+    @Published private(set) var aiEnabled = false
     @Published private(set) var irrigationEnabled = true
     @Published private(set) var holidayLightingEnabled = false
     @Published private(set) var maintenancePlansEnabled = true
@@ -64,6 +66,7 @@ final class CompanyBranding: ObservableObject {
         irrigationEnabled = true
         holidayLightingEnabled = false
         maintenancePlansEnabled = true
+        aiEnabled = false
         isLoaded = false
     }
 
@@ -73,6 +76,7 @@ final class CompanyBranding: ObservableObject {
             if let name = settings.name, !name.isEmpty {
                 companyName = name
             }
+            aiEnabled = settings.showStormAiFab == true
             logoUrl = settings.brandLogoUrl ?? settings.emailLogoUrl
             let chestnut = companyName.lowercased().replacingOccurrences(of: "&", with: "and") == "chestnut and cheer"
             holidayLightingEnabled = chestnut || settings.holidayLightingFeaturesEnabled == true

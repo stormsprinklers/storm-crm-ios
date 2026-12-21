@@ -15,6 +15,8 @@ Compared native main 2be2499 with CRM main 3fa49b90. Scope is the app's existing
 - Checklist responses: native scalar answers did not match CRM response objects. Use current note/number/checkbox/select/pass-flag-fail/photo response shapes and configured choice labels; preserve unchecked state even when a server completion timestamp exists.
 - Holiday quotes: preserve current JSON fields and pricing snapshots, expose internal strand color, and apply option-wide color changes to existing measured areas as the web builder does.
 
+- Company AI: mirror current company enablement and allowed roles; provide the CRM browser review/memory page so pending AI actions can be reviewed under the existing browser-session rules. No approval endpoint or permission checks are bypassed.
+
 ## Areas inspected
 
 108 native API paths and 108 directly resolved HTTP method/path contracts; mobile authentication/company switching; schedules/visit timing and offline queues; customer/property records; checklist completion; price-book permissions; holiday option/photo/preview persistence; estimates/send/employee approval/financing/payment entry points; inbox media/read state; push and VoIP registration/caller/company routing.

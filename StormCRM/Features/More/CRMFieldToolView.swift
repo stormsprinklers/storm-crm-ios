@@ -3,13 +3,14 @@ import WebKit
 import UIKit
 
 enum CRMFieldTool: String {
-    case vehicles, holidayLighting, priceBook
+    case vehicles, holidayLighting, priceBook, aiReview
 
     var title: String {
         switch self {
         case .vehicles: return "Vehicles"
         case .holidayLighting: return "Holiday Lighting"
         case .priceBook: return "Price Book"
+        case .aiReview: return "AI reviews and memory"
         }
     }
 
@@ -18,6 +19,7 @@ enum CRMFieldTool: String {
         case .vehicles: return "/vehicles"
         case .holidayLighting: return "/holiday-lighting/quote"
         case .priceBook: return "/price-book"
+        case .aiReview: return "/storm-ai/review"
         }
     }
 }

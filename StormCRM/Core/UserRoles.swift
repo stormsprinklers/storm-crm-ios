@@ -1,6 +1,10 @@
 import Foundation
 
 enum UserRoles {
+    static func canUseAI(_ role: String) -> Bool {
+        ["ADMIN", "MANAGER", "CSR", "TECH", "INSTALLER"].contains(role)
+    }
+
     static func isFieldRole(_ role: String) -> Bool {
         role == "TECH" || role == "INSTALLER"
     }

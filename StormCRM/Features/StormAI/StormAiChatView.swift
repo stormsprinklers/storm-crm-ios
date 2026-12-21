@@ -268,6 +268,11 @@ struct StormAiChatView: View {
         .navigationTitle(branding.aiName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { CRMFieldToolView(tool: .aiReview) } label: {
+                    Image(systemName: "checkmark.shield")
+                }.accessibilityLabel("Reviews and memory")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button("New chat") {
                     beginNewThread()
