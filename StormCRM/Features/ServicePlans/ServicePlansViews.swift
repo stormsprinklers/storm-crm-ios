@@ -170,6 +170,7 @@ struct EnrollServicePlanView: View {
 
     @State private var templates: [MaintenancePlanTemplateDTO] = []
     @State private var propertyId = ""
+    @State private var zones = 8
     @State private var templateId = ""
     @State private var billingFrequency = "ANNUAL"
     @State private var startDate = Date()
@@ -206,7 +207,7 @@ struct EnrollServicePlanView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    Picker("Template", selection: $templateId) {
+                    Picker("Plan option", selection: $templateId) {
                         Text("Select plan").tag("")
                         ForEach(templates) { template in
                             Text("\(template.name) — \(ServicePlanFormatting.currency(template.basePrice))/yr")
@@ -229,11 +230,13 @@ struct EnrollServicePlanView: View {
                 }
             }
 
-            if selectedTemplate != nil {
+            if let plan = selectedTemplate {
                 Section("Billing") {
+                    Stepper("Zones: \(zones)", value: $zones, in: 1...10000)
+                    let annual = plan.annual(zones) + plan.activeAddons.filter { selectedAddonIds.contains($0.id) }.reduce(0.0) { $0 + $1.price }
                     Picker("Frequency", selection: $billingFrequency) {
                         ForEach(selectedTemplate?.allowedBillingFrequencies ?? ["ANNUAL"], id: \.self) { freq in
-                            Text(ServicePlanFormatting.billingFrequencyLabel(freq)).tag(freq)
+                            Text(ServicePlanFormatting.billingFrequencyLabel(freq) + " · " + plan.payment(annual, freq)).tag(freq)
                         }
                     }
                     DatePicker("Start date", selection: $startDate, displayedComponents: .date)
@@ -287,7 +290,8 @@ struct EnrollServicePlanView: View {
         .task { await loadTemplates() }
         .onChange(of: templateId) { _, newValue in
             guard let template = templates.first(where: { $0.id == newValue }) else { return }
-            billingFrequency = template.allowedBillingFrequencies.first ?? "ANNUAL"
+            billingFrequency = template.allowedBillingFrequencies.contains("MONTHLY") ? "MONTHLY" : (template.allowedBillingFrequencies.first ?? "ANNUAL")
+            zones = max(1, template.includedZones)
             autoRenew = template.autoRenewDefault
             selectedAddonIds = []
         }
@@ -321,6 +325,7 @@ struct EnrollServicePlanView: View {
         let body = CreateMaintenanceEnrollmentBody(
             customerId: customerId,
             propertyId: propertyId,
+            zoneCount: zones,
             templateId: templateId,
             billingFrequency: billingFrequency,
             startDate: APIDateFormatting.queryString(from: startDate),
@@ -359,6 +364,8 @@ struct ServicePlanEnrollmentDetailView: View {
     @State private var error: String?
     @State private var cardSetupURL: URL?
     @State private var isLoading = false
+    @State private var signer = ""
+    @State private var consent = false
     @State private var isActivating = false
 
     private var canManage: Bool { UserRoles.canManageEnrollments(userRole) }
@@ -403,11 +410,20 @@ struct ServicePlanEnrollmentDetailView: View {
                             }
 
                             if canManage && enrollment.canAccept {
+                                if enrollment.agreementSignedAt == nil {
+                                    Text(enrollment.template.termsText ?? enrollment.template.name)
+                                    if let amount = enrollment.paymentAmount {
+                                        Text(ServicePlanFormatting.currency(amount) + " · " + ServicePlanFormatting.billingFrequencyLabel(enrollment.billingFrequency))
+                                    }
+                                    Text(enrollment.autoRenew ? "Renews automatically" : "Does not renew automatically")
+                                    TextField("Customer signature · full name", text: $signer)
+                                    Toggle("I agree to the terms and authorize payments on my saved card", isOn: $consent)
+                                }
                                 Button(isActivating ? "Activating…" : "Accept & activate plan") {
                                     Task { await acceptEnrollment() }
                                 }
                                 .buttonStyle(StormPrimaryButtonStyle())
-                                .disabled(isActivating)
+                                .disabled(isActivating || (enrollment.agreementSignedAt == nil && (!consent || signer.isEmpty)))
                                 Text("Use after the customer agrees to the plan terms. This activates visits and billing.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -506,13 +522,15 @@ struct ServicePlanEnrollmentDetailView: View {
         cardSetupURL = nil
         defer { isActivating = false }
         struct Body: Encodable {
+            let signer: String
+            let consent: Bool
             let mobileReturn: Bool
             let platform: String
         }
         do {
             enrollment = try await env.apiClient.post(
                 path: APIPath.maintenancePlanEnrollmentAccept(enrollmentId),
-                body: Body(mobileReturn: true, platform: "ios")
+                body: Body(signer: signer, consent: consent, mobileReturn: true, platform: "ios")
             )
             onUpdated()
         } catch let apiError as APIError {

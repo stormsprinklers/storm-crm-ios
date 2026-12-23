@@ -40,6 +40,17 @@ struct MaintenancePlanTemplateDTO: Decodable, Identifiable {
     let name: String
     let description: String?
     let basePrice: Double
+    let includedZones: Int
+    let extraZonePrice: Double
+    let durationYears: Int
+    func annual(_ zones: Int) -> Double {
+        basePrice + Double(max(0,zones-includedZones)) * extraZonePrice
+    }
+    func payment(_ annual: Double, _ frequency: String) -> String {
+        let divisor: Double = frequency == "MONTHLY" ? 12 : (frequency == "QUARTERLY" ? 4 : 1)
+        let years = frequency == "MULTI_YEAR_UPFRONT" ? durationYears : 1
+        return ServicePlanFormatting.currency((annual * 100 * Double(years) / divisor).rounded() / 100)
+    }
     let active: Bool
     let allowedBillingFrequencies: [String]
     let autoRenewDefault: Bool
@@ -47,7 +58,7 @@ struct MaintenancePlanTemplateDTO: Decodable, Identifiable {
     let addons: [MaintenancePlanAddonDTO]?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, description, basePrice, active, allowedBillingFrequencies, autoRenewDefault, benefits, addons
+        case includedZones, extraZonePrice, durationYears, id, name, description, basePrice, active, allowedBillingFrequencies, autoRenewDefault, benefits, addons
     }
 
     init(from decoder: Decoder) throws {
@@ -56,6 +67,9 @@ struct MaintenancePlanTemplateDTO: Decodable, Identifiable {
         name = try container.decode(String.self, forKey: .name)
         description = try container.decodeIfPresent(String.self, forKey: .description)
         basePrice = try container.decodeFlexibleDouble(forKey: .basePrice) ?? 0
+        includedZones = try container.decodeIfPresent(Int.self, forKey: .includedZones) ?? 8
+        extraZonePrice = try container.decodeFlexibleDouble(forKey: .extraZonePrice) ?? 0
+        durationYears = try container.decodeIfPresent(Int.self, forKey: .durationYears) ?? 1
         active = try container.decodeIfPresent(Bool.self, forKey: .active) ?? true
         allowedBillingFrequencies = try container.decodeIfPresent([String].self, forKey: .allowedBillingFrequencies) ?? ["ANNUAL"]
         autoRenewDefault = try container.decodeIfPresent(Bool.self, forKey: .autoRenewDefault) ?? true
@@ -101,6 +115,8 @@ struct MaintenanceEnrollmentDTO: Decodable, Identifiable {
     let endDate: String?
     let nextBillingDate: String?
     let autoRenew: Bool
+    let paymentAmount: Double?
+    let agreementSignedAt: String?
     let acceptedAt: String?
     let customer: MaintenanceEnrollmentCustomerDTO
     let property: MaintenanceEnrollmentPropertyDTO
@@ -132,12 +148,13 @@ struct MaintenanceEnrollmentPropertyDTO: Decodable, Identifiable {
 }
 
 struct MaintenanceEnrollmentTemplateDTO: Decodable {
+    let termsText: String?
     let id: String
     let name: String
     let basePrice: Double
 
     enum CodingKeys: String, CodingKey {
-        case id, name, basePrice
+        case id, name, basePrice, termsText
     }
 
     init(from decoder: Decoder) throws {
@@ -145,6 +162,7 @@ struct MaintenanceEnrollmentTemplateDTO: Decodable {
         id = try container.decode(String.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
         basePrice = try container.decodeFlexibleDouble(forKey: .basePrice) ?? 0
+        termsText = try container.decodeIfPresent(String.self, forKey: .termsText)
     }
 }
 
@@ -194,6 +212,7 @@ struct MaintenanceBillingPeriodDTO: Decodable, Identifiable {
 struct CreateMaintenanceEnrollmentBody: Encodable {
     let customerId: String
     let propertyId: String
+    let zoneCount: Int
     let templateId: String
     let billingFrequency: String
     let startDate: String
@@ -205,6 +224,7 @@ struct CreateMaintenanceEnrollmentBody: Encodable {
     init(
         customerId: String,
         propertyId: String,
+        zoneCount: Int,
         templateId: String,
         billingFrequency: String,
         startDate: String,
@@ -215,6 +235,7 @@ struct CreateMaintenanceEnrollmentBody: Encodable {
     ) {
         self.customerId = customerId
         self.propertyId = propertyId
+        self.zoneCount = zoneCount
         self.templateId = templateId
         self.billingFrequency = billingFrequency
         self.startDate = startDate

@@ -79,6 +79,7 @@ struct PriceBookPickerSheet: View {
     @ViewBuilder
     private var browseList: some View {
         List {
+            EstimatePlanRows(owner: owner)
             if let error {
                 Text(error).foregroundStyle(.red)
             }
@@ -134,6 +135,7 @@ struct PriceBookPickerSheet: View {
     @ViewBuilder
     private var searchResultsList: some View {
         List {
+            EstimatePlanRows(owner: owner)
             if let error {
                 Text(error).foregroundStyle(.red)
             }
@@ -387,5 +389,70 @@ private struct PriceBookPickerRow: View {
             .buttonStyle(.borderless)
             .accessibilityLabel(pinned ? "Unpin item" : "Pin item")
         }
+    }
+}
+
+struct EstimatePlanRows: View {
+    let owner: LineItemsOwner
+    @EnvironmentObject private var env: AppEnvironment
+    @State private var result: Options?
+    @State private var zones = 8
+    @State private var error: String?
+    @State private var saving = false
+    struct Offer: Decodable {
+        let name: String
+        let amount: Double
+        let frequency: String
+        let zones: Int
+    }
+    struct Options: Decodable {
+        let plans: [MaintenancePlanTemplateDTO]
+        let offer: Offer?
+    }
+    struct Selection: Encodable {
+        let id: String?
+        let frequency: String?
+        let zones: Int
+        let remove: Bool
+    }
+    struct Saved: Decodable { let ok: Bool }
+    var body: some View {
+        if case .estimate(let id, _) = owner {
+            let path = "/api/estimates/\(id)/plan"
+            Section {
+                if let error { Text(error).foregroundStyle(.red) }
+                if let offer = result?.offer {
+                    Label("\(offer.name) · \(offer.zones) zones · \(ServicePlanFormatting.currency(offer.amount)) \(ServicePlanFormatting.billingFrequencyLabel(offer.frequency))", systemImage: "calendar.badge.checkmark")
+                    Text("Billed separately across all options").font(.caption)
+                    Button("Remove plan") { Task { await save(path, nil, nil) } }
+                }
+                if let plans = result?.plans, !plans.isEmpty {
+                    Stepper("Property zones: \(zones)", value: $zones, in: 1...10000)
+                    ForEach(plans) { plan in
+                        let annual = plan.annual(zones)
+                        Menu {
+                            ForEach(plan.allowedBillingFrequencies.sorted { $0 == "MONTHLY" && $1 != "MONTHLY" }, id: \.self) { freq in
+                                Button("\(ServicePlanFormatting.billingFrequencyLabel(freq)) · \(plan.payment(annual, freq))") {
+                                    Task { await save(path, plan.id, freq) }
+                                }
+                            }
+                        } label: {
+                            Label("\(plan.name) · \(plan.payment(annual, "MONTHLY"))/mo equivalent", systemImage: "calendar.badge.plus")
+                        }
+                    }
+                }
+            }
+            .disabled(saving)
+            .task(id: path) { result = try? await env.apiClient.get(path: path) }
+        }
+    }
+    private func save(_ path: String, _ id: String?, _ frequency: String?) async {
+        saving = true
+        defer { saving = false }
+        do {
+            let _: Saved = try await env.apiClient.post(path: path, body: Selection(id: id, frequency: frequency, zones: zones, remove: id == nil))
+            result = try await env.apiClient.get(path: path)
+            error = nil
+        } catch { self.error = (error as? APIError)?.message ?? error.localizedDescription }
     }
 }

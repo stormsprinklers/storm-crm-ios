@@ -96,12 +96,14 @@ final class VisitDetailViewModel: ObservableObject {
         visitId: String,
         type: String,
         location: (lat: Double, lng: Double)?,
+        costReport: VisitMaterialReview.Submission? = nil,
         notifyCustomer: Bool? = nil
     ) async {
         struct Body: Encodable {
             let type: String
             let originLat: Double?
             let originLng: Double?
+            let costReport: VisitMaterialReview.Submission?
             let notifyCustomer: Bool?
         }
         do {
@@ -109,6 +111,7 @@ final class VisitDetailViewModel: ObservableObject {
                 type: type,
                 originLat: location?.lat,
                 originLng: location?.lng,
+                costReport: costReport,
                 notifyCustomer: notifyCustomer
             )
             visit = try await api.post(path: APIPath.visitTime(visitId), body: body)
@@ -407,6 +410,9 @@ struct VisitDetailView: View {
     @State private var activeSheet: VisitActiveSheet?
     @State private var showFinishBillingPrompt = false
     @State private var finishNotificationChoice: ((Bool) -> Void)?
+    @State private var materialReview: VisitMaterialReview?
+    @State private var pendingBilling: Double?
+    @State private var reportNotify: Bool?
     @State private var finishValidationMessage: String?
     @State private var finishBillingAmount: Double = 0
     @State private var showDeleteConfirm = false
@@ -586,6 +592,19 @@ struct VisitDetailView: View {
             syncLiveTracking()
         }
         .modifier(FinishNotificationPrompt(choice: $finishNotificationChoice))
+        .sheet(item: $materialReview, onDismiss: {
+            if viewModel.visit?.status == "COMPLETED", let amount = pendingBilling {
+                finishBillingAmount = amount
+                showFinishBillingPrompt = true
+            }
+            pendingBilling = nil
+        }) { review in
+            VisitMaterialsSheet(review: review) { data in
+                await viewModel.postTimeEvent(api: env.apiClient, visitId: visitId, type: "FINISH", location: nil, costReport: data, notifyCustomer: reportNotify)
+                syncLiveTracking()
+                return viewModel.visit?.status == "COMPLETED"
+            }
+        }
         .alert("Cannot finish visit", isPresented: Binding(get: { finishValidationMessage != nil }, set: { if !$0 { finishValidationMessage = nil } })) {
             Button("OK", role: .cancel) { finishValidationMessage = nil }
         } message: { Text(finishValidationMessage ?? "") }
@@ -914,6 +933,18 @@ struct VisitDetailView: View {
             return
         }
 
+        if type == "FINISH" {
+            reportNotify = notifyCustomer
+            do {
+                let review: VisitMaterialReview = try await env.apiClient.get(path: APIPath.visit(visitId) + "/cost-report")
+                pendingBilling = !(visit.lineItems ?? []).isEmpty && paymentSummary.hasBalanceDue ? (paymentSummary.balanceDue ?? total) : nil
+                materialReview = review
+            } catch {
+                finishValidationMessage = "Unable to load materials. Please try again."
+            }
+            return
+        }
+
         await viewModel.postTimeEvent(
             api: env.apiClient,
             visitId: visitId,
@@ -922,13 +953,6 @@ struct VisitDetailView: View {
             notifyCustomer: notifyCustomer
         )
         syncLiveTracking()
-        // Payment is optional — prompt only, never block completion.
-        if type == "FINISH", viewModel.visit?.status == "COMPLETED",
-           !(visit.lineItems ?? []).isEmpty,
-           paymentSummary.hasBalanceDue {
-            finishBillingAmount = paymentSummary.balanceDue ?? total
-            showFinishBillingPrompt = true
-        }
     }
 
     private func syncLiveTracking() {
@@ -971,5 +995,90 @@ private struct FinishNotificationPrompt: ViewModifier {
         let action = choice
         choice = nil
         action?(notify)
+    }
+}
+
+struct VisitMaterialReview: Codable, Identifiable {
+    var id: String { version }
+    let version: String
+    let parts: [Part]
+    struct Part: Codable, Identifiable {
+        let id: String
+        let name: String
+        var quantity: Double
+    }
+    struct Submission: Encodable {
+        let version: String
+        let items: [Part]
+        let confirmed = true
+    }
+}
+
+private struct VisitMaterialsSheet: View {
+    let review: VisitMaterialReview
+    let submit: (VisitMaterialReview.Submission) async -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows: [VisitMaterialReview.Part]
+    @State private var search = ""
+    @State private var busy = false
+    @State private var failed = false
+
+    init(review: VisitMaterialReview, submit: @escaping (VisitMaterialReview.Submission) async -> Bool) {
+        self.review = review
+        self.submit = submit
+        _rows = State(initialValue: review.parts.filter { $0.quantity > 0 })
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Materials used · labor tracked automatically") {
+                    ForEach($rows) { $part in
+                        VStack(alignment: .leading) {
+                            Text(part.name)
+                            let expected = review.parts.first { $0.id == part.id }?.quantity ?? 0
+                            Text("Expected \(expected.formatted())").font(.caption)
+                            HStack {
+                                TextField("Used", value: $part.quantity, format: .number)
+                                    .keyboardType(.decimalPad)
+                                Stepper("Used", value: $part.quantity, in: 0...100000).labelsHidden()
+                                Button("Remove", role: .destructive) {
+                                    let key = part.id
+                                    rows.removeAll { $0.id == key }
+                                }.buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                }
+                Section("Add material") {
+                    TextField("Search parts or SKU", text: $search)
+                    if !search.isEmpty {
+                        ForEach(review.parts.filter { option in
+                            option.name.localizedCaseInsensitiveContains(search) && !rows.contains { $0.id == option.id }
+                        }) { option in
+                            Button("+ " + option.name) {
+                                var added = option
+                                added.quantity = 1
+                                rows.append(added)
+                                search = ""
+                            }
+                        }
+                    }
+                }
+                if failed { Text("Could not finish. Check quantities or reopen the report to refresh.").foregroundStyle(.red) }
+                Button(rows.contains { $0.quantity > 0 } ? "Submit report and finish" : "Confirm no materials and finish") {
+                    busy = true
+                    let data = VisitMaterialReview.Submission(version: review.version, items: rows.filter { $0.quantity > 0 })
+                    Task {
+                        if await submit(data) { dismiss() } else { failed = true }
+                        busy = false
+                    }
+                }.disabled(rows.contains { $0.quantity < 0 || $0.quantity > 100000 })
+            }
+            .disabled(busy)
+            .interactiveDismissDisabled(busy)
+            .navigationTitle("Visit cost report")
+            .toolbar { Button("Cancel") { dismiss() }.disabled(busy) }
+        }
     }
 }

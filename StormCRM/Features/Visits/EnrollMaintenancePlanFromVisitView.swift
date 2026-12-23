@@ -37,6 +37,7 @@ struct EnrollMaintenancePlanFromVisitView: View {
 
     @State private var templates: [MaintenancePlanTemplateDTO] = []
     @State private var propertyId = ""
+    @State private var zones = 8
     @State private var templateId = ""
     @State private var paymentSetup: MaintenancePlanPaymentSetup = .chargeOnVisit
     @State private var billingFrequency = "MONTHLY"
@@ -57,7 +58,7 @@ struct EnrollMaintenancePlanFromVisitView: View {
         let addonTotal = template.activeAddons
             .filter { selectedAddonIds.contains($0.id) }
             .reduce(0) { $0 + $1.price }
-        return template.basePrice + addonTotal
+        return template.annual(zones) + addonTotal
     }
 
     private var availableRecurringFrequencies: [String] {
@@ -102,8 +103,9 @@ struct EnrollMaintenancePlanFromVisitView: View {
                 }
             }
 
-            if selectedTemplate != nil {
+            if let plan = selectedTemplate {
                 Section("How to bill") {
+                    Stepper("Property zones: \(zones)", value: $zones, in: 1...10000)
                     Picker("Billing", selection: $paymentSetup) {
                         ForEach(MaintenancePlanPaymentSetup.allCases) { setup in
                             Text(setup.title).tag(setup)
@@ -123,7 +125,7 @@ struct EnrollMaintenancePlanFromVisitView: View {
                     } else {
                         Picker("Frequency", selection: $billingFrequency) {
                             ForEach(availableRecurringFrequencies, id: \.self) { freq in
-                                Text(ServicePlanFormatting.billingFrequencyLabel(freq)).tag(freq)
+                                Text(ServicePlanFormatting.billingFrequencyLabel(freq) + " · " + plan.payment(chargeAmount, freq)).tag(freq)
                             }
                         }
                         DatePicker("Start date", selection: $startDate, displayedComponents: .date)
@@ -185,6 +187,7 @@ struct EnrollMaintenancePlanFromVisitView: View {
         .task { await loadTemplates() }
         .onChange(of: templateId) { _, newValue in
             guard let template = templates.first(where: { $0.id == newValue }) else { return }
+            zones = max(1, template.includedZones)
             autoRenew = template.autoRenewDefault
             selectedAddonIds = []
             let recurring = template.allowedBillingFrequencies.first { $0 == "MONTHLY" }
@@ -277,6 +280,7 @@ struct EnrollMaintenancePlanFromVisitView: View {
         let body = CreateMaintenanceEnrollmentBody(
             customerId: customerId,
             propertyId: propertyId,
+            zoneCount: zones,
             templateId: template.id,
             billingFrequency: billingFrequency,
             startDate: APIDateFormatting.queryString(from: startDate),
