@@ -353,6 +353,8 @@ struct LineItemDTO: Decodable, Identifiable {
     let description: String?
     let quantity: Double
     let unitPrice: Double
+    private(set) var sku: String? = nil
+    private(set) var imageUrl: String? = nil
     let unit: String
     let itemType: String?
     let sortOrder: Int
@@ -360,7 +362,7 @@ struct LineItemDTO: Decodable, Identifiable {
     let optionId: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, priceBookItemId, name, description, quantity, unitPrice, unit, itemType, sortOrder, total, optionId
+        case id, priceBookItemId, name, description, quantity, unitPrice, unit, itemType, sortOrder, total, optionId, sku, imageUrl
         case priceBookItem
         case price, amount, lineTotal, extendedPrice
     }
@@ -394,6 +396,8 @@ struct LineItemDTO: Decodable, Identifiable {
         description = try container.decodeIfPresent(String.self, forKey: .description)
         quantity = try container.decodeFlexibleDouble(forKey: .quantity) ?? 0
         unitPrice = try container.decodeFlexibleDouble(forKey: .unitPrice)
+        sku = try container.decodeIfPresent(String.self, forKey: .sku)
+        imageUrl = try container.decodeIfPresent(String.self, forKey: .imageUrl)
             ?? (try container.decodeFlexibleDouble(forKey: .price))
             ?? nested?.unitPrice
             ?? 0

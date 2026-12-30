@@ -180,7 +180,13 @@ struct LineItemsBuilderView: View {
                         }
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
+                            if let image = item.imageUrl, image.hasPrefix("/installation/") {
+                                AsyncImage(url: URL(string: AppConfig.apiBaseURL + image)) { phase in
+                                    phase.image?.resizable().scaledToFill()
+                                }.frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
                             Text(item.name).font(.body.weight(.medium))
+                            if let sku = item.sku { Text(sku).font(.caption2).foregroundStyle(.secondary) }
                             if let description = item.description?.trimmingCharacters(in: .whitespacesAndNewlines),
                                !description.isEmpty {
                                 Text(description)

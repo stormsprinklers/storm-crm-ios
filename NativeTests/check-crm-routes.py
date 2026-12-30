@@ -8,7 +8,7 @@ if len(sys.argv) != 2:
     raise SystemExit("Usage: python3 NativeTests/check-crm-routes.py /path/to/irrigationcrm")
 native = Path(__file__).resolve().parents[1] / "StormCRM"
 app = Path(sys.argv[1]).resolve() / "src/app"
-routes = [re.compile("^" + re.sub(r"\[[^/]+?\]", r"[^/]+", "/" + str(p.parent.relative_to(app))) + "$") for p in (app / "api").rglob("route.ts")]
+routes = [re.compile("^" + re.sub(r"\[[^/]+?\]", r"[^/]+", "/" + p.parent.relative_to(app).as_posix()) + "$") for p in (app / "api").rglob("route.ts")]
 if not routes:
     raise SystemExit("No CRM routes found; provide the CRM repository root")
 paths = set()
@@ -26,7 +26,7 @@ print(f"PASS: {len(paths)} native API paths have current CRM routes")
 lookup = dict(re.findall(r'static (?:let|func) (\w+)[^\n]*?"(/api/[^"\n]+)"', (native / "Core/Networking/APIPath.swift").read_text()))
 method_routes = []
 for source in (app / "api").rglob("route.ts"):
-    path = "/" + str(source.parent.relative_to(app))
+    path = "/" + source.parent.relative_to(app).as_posix()
     pattern = re.compile("^" + re.sub(r"\[[^/]+?\]", r"[^/]+", path) + "$")
     methods = re.findall(r"export (?:async )?function (GET|POST|PUT|PATCH|DELETE)\b", source.read_text())
     method_routes.append((pattern, methods))

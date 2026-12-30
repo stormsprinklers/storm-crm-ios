@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 private enum PriceBookTypeFilter: String, CaseIterable, Identifiable {
     case service = "SERVICE"
@@ -79,7 +80,9 @@ struct PriceBookPickerSheet: View {
     @ViewBuilder
     private var browseList: some View {
         List {
-            EstimatePlanRows(owner: owner)
+            if typeFilter == .service {
+                EstimatePlanRows(owner: owner, optionId: optionId, onReturn: { dismiss() })
+            }
             if let error {
                 Text(error).foregroundStyle(.red)
             }
@@ -135,7 +138,9 @@ struct PriceBookPickerSheet: View {
     @ViewBuilder
     private var searchResultsList: some View {
         List {
-            EstimatePlanRows(owner: owner)
+            if typeFilter == .service {
+                EstimatePlanRows(owner: owner, optionId: optionId, onReturn: { dismiss() })
+            }
             if let error {
                 Text(error).foregroundStyle(.red)
             }
@@ -394,6 +399,9 @@ private struct PriceBookPickerRow: View {
 
 struct EstimatePlanRows: View {
     let owner: LineItemsOwner
+    var optionId: String? = nil
+    var onReturn: () -> Void = {}
+    @State private var installation: InstallationLaunch?
     @EnvironmentObject private var env: AppEnvironment
     @State private var result: Options?
     @State private var zones = 8
@@ -417,10 +425,27 @@ struct EstimatePlanRows: View {
     }
     struct Saved: Decodable { let ok: Bool }
     var body: some View {
-        if case .estimate(let id, _) = owner {
+        if case .estimate(let id, let selected) = owner {
             let path = "/api/estimates/\(id)/plan"
             Section {
                 if let error { Text(error).foregroundStyle(.red) }
+                Button {
+                    Task { await launch(id, optionId ?? selected) }
+                } label: {
+                    Label("Full Installation", systemImage: "sprinkler.and.droplets")
+                }
+                .fullScreenCover(item: $installation, onDismiss: onReturn) { link in
+                    NavigationStack {
+                        InstallationDesigner(link: link)
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button("Return to Radar") { installation = nil }
+                                }
+                            }
+                    }
+                    .interactiveDismissDisabled()
+                }
                 if let offer = result?.offer {
                     Label("\(offer.name) · \(offer.zones) zones · \(ServicePlanFormatting.currency(offer.amount)) \(ServicePlanFormatting.billingFrequencyLabel(offer.frequency))", systemImage: "calendar.badge.checkmark")
                     Text("Billed separately across all options").font(.caption)
@@ -446,6 +471,23 @@ struct EstimatePlanRows: View {
             .task(id: path) { result = try? await env.apiClient.get(path: path) }
         }
     }
+    private func launch(_ estimateId: String, _ optionId: String?) async {
+        struct Target: Encodable { let estimateId: String; let optionId: String? }
+        saving = true
+        defer { saving = false }
+        do {
+            let link: InstallationLaunch = try await env.apiClient.post(
+                path: "/api/estimates/installation",
+                body: Target(estimateId: estimateId, optionId: optionId)
+            )
+            guard link.url.absoluteString == InstallationLaunch.endpoint,
+                  link.ticket.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil
+            else { throw URLError(.badServerResponse) }
+            error = nil
+            installation = link
+        } catch { self.error = (error as? APIError)?.message ?? "Unable to open Full Installation." }
+    }
+
     private func save(_ path: String, _ id: String?, _ frequency: String?) async {
         saving = true
         defer { saving = false }
@@ -454,5 +496,43 @@ struct EstimatePlanRows: View {
             result = try await env.apiClient.get(path: path)
             error = nil
         } catch { self.error = (error as? APIError)?.message ?? error.localizedDescription }
+    }
+}
+
+private struct InstallationLaunch: Decodable, Identifiable {
+    static let endpoint = "https://designer.stormsprinklers.com/api/radar/open"
+    let url: URL
+    let ticket: String
+    var id: String { ticket }
+}
+
+private struct InstallationDesigner: UIViewRepresentable {
+    let link: InstallationLaunch
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = context.coordinator
+        var request = URLRequest(url: link.url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "x-radar-native")
+        request.httpBody = Data(("ticket=" + link.ticket).utf8)
+        view.load(request)
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            let url = navigationAction.request.url
+            let allowed = url?.scheme == "https" && url?.host == "designer.stormsprinklers.com"
+                && url?.port == nil && (url?.absoluteString == InstallationLaunch.endpoint || url?.path == "/radar")
+            decisionHandler(allowed ? .allow : .cancel)
+        }
     }
 }

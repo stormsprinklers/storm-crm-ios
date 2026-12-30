@@ -63,7 +63,9 @@ struct PriceBookBrowseAddView: View {
 
     var body: some View {
         List {
-            EstimatePlanRows(owner: owner)
+            if itemType == "SERVICE" {
+                EstimatePlanRows(owner: owner, optionId: optionId, onReturn: closePicker)
+            }
             if let error {
                 Section { Text(error).foregroundStyle(.red).font(.caption) }
             }

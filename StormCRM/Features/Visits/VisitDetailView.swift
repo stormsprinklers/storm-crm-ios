@@ -484,6 +484,8 @@ struct VisitDetailView: View {
 
                                 workSummarySection(visit)
 
+                                InstallationTaskCard(visitId: visitId, status: visit.status)
+                                    .id(visitId)
                                 visitChecklistSection
 
                                 visitDetails(visit, subtotal: subtotal, discountTotal: discountTotal, total: total, canEditSchedule: canEditSchedule)
@@ -1080,5 +1082,188 @@ private struct VisitMaterialsSheet: View {
             .navigationTitle("Visit cost report")
             .toolbar { Button("Cancel") { dismiss() }.disabled(busy) }
         }
+    }
+}
+
+private struct InstallationTaskCard: View {
+    let visitId: String
+    let status: String
+    @EnvironmentObject private var env: AppEnvironment
+    @Environment(\.scenePhase) private var phase
+    @State private var data: Payload?
+    @State private var busy = false
+    @State private var crew = 1
+    @State private var error: String?
+    @State private var offline = false
+    @State private var loaded = Date()
+    @State private var sequence = 0
+
+    private struct Step: Decodable, Identifiable {
+        let id: String
+        let label: String
+        let expectedSeconds: Double
+        let actualSeconds: Double?
+        let running: Bool
+        let done: Bool
+        let crew: Int
+    }
+    private struct Job: Decodable {
+        let tasks: [Step]
+        let current: String?
+        let version: Int
+        let complete: Bool
+        let canControl: Bool
+    }
+    private struct Report: Decodable {
+        let rateCents: Double
+        let expected: Double?
+        let actual: Double?
+        let material: Double?
+        let used: Double?
+        let total: Double?
+        let spent: Double?
+        let jobExpected: Double?
+        let jobActual: Double?
+        let payrollCents: Double?
+    }
+    private struct Payload: Decodable { let job: Job?; let report: Report? }
+    private struct Change: Encodable { let version: Int; let action: String; let task: String; let crew: Int? }
+    private struct Saved: Decodable { let ok: Bool }
+    private var path: String { APIPath.visit(visitId) + "/installation" }
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            if let job = data?.job {
+                StormCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("Installation checklist").font(.headline)
+                            Spacer()
+                            Button("Refresh") { Task { await load() } }
+                        }
+                        if let error { Text(error).font(.caption).foregroundStyle(.red) }
+                        if let step = job.tasks.first(where: { $0.id == job.current }) {
+                            controls(job, step)
+                        } else {
+                            Label("All steps complete", systemImage: "checkmark.circle.fill")
+                        }
+                        Text("Planned / worked · man-hours").font(.caption).foregroundStyle(.secondary)
+                        ForEach(job.tasks.filter { $0.id != "estimate" }) { step in
+                            HStack {
+                                Image(systemName: step.done ? "checkmark.circle.fill" : (step.running ? "timer" : "circle"))
+                                Text(step.label).font(.subheadline)
+                                Spacer()
+                                if step.running {
+                                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                                        values(step, asOf: context.date)
+                                    }
+                                } else { values(step, asOf: loaded) }
+                            }
+                        }
+                        if let report = data?.report {
+                            Divider()
+                            Text("Budget / actual").font(.headline)
+                            comparison("Crew labor", report.expected, report.actual)
+                            comparison("Materials", report.material, report.used)
+                            comparison("Field cost", report.total, report.spent)
+                            if let office = job.tasks.first(where: { $0.id == "estimate" }) {
+                                comparison("Estimate visit", office.expectedSeconds / 3600 * report.rateCents, office.actualSeconds.map { $0 / 3600 * report.rateCents })
+                                Text("Estimator · " + hours(office.expectedSeconds) + " / " + hours(office.actualSeconds)).font(.caption)
+                            }
+                            comparison("Job cost", report.jobExpected, report.jobActual)
+                            Text("Labor at \(money(report.rateCents))/hr · Recorded visit payroll \(money(report.payrollCents))").font(.caption)
+                            Text("— means data is pending or unavailable.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            if offline {
+                Button("Reconnect to check installation tasks") { Task { await load() } }
+            }
+        }
+        .task(id: status) {
+            await load()
+            while !Task.isCancelled && data?.job?.complete == false {
+                do { try await Task.sleep(nanoseconds: 20_000_000_000) } catch { break }
+                if phase == .active && !busy { await load() }
+            }
+        }
+        .onChange(of: phase) { _, value in
+            if value == .active { Task { await load() } }
+        }
+    }
+
+    @ViewBuilder
+    private func controls(_ job: Job, _ step: Step) -> some View {
+        Text(step.label).font(.headline)
+        if status != "IN_PROGRESS" {
+            Text("Start or resume the visit first.").font(.caption)
+        } else if step.running && !job.canControl {
+            Text("Timing \(step.crew) people · Crew lead controls this step.")
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                Stepper("People working · \(crew)", value: $crew, in: 1...100)
+                if step.running {
+                    if step.crew != crew {
+                        Button("Apply size (currently \(step.crew))") { Task { await change(job, step, "resize") } }
+                    }
+                    HStack {
+                        Button("Pause") { Task { await change(job, step, "pause") } }.buttonStyle(.bordered)
+                        Button("✓ Complete step") { Task { await change(job, step, "complete") } }.buttonStyle(.borderedProminent)
+                    }
+                } else {
+                    Button(step.crew > 0 ? "Resume" : "Start step") { Task { await change(job, step, "start") } }
+                        .buttonStyle(.borderedProminent)
+                }
+            }.disabled(busy || offline)
+        }
+    }
+
+    private func values(_ step: Step, asOf date: Date) -> some View {
+        let elapsed = step.running ? max(0, date.timeIntervalSince(loaded)) * Double(step.crew) : 0
+        let actual = step.actualSeconds.map { $0 + elapsed }
+        return VStack(alignment: .trailing) {
+            Text(hours(step.expectedSeconds) + " / " + hours(actual))
+            if let rate = data?.report?.rateCents {
+                Text(money(rate * step.expectedSeconds / 3600) + " / " + money(actual.map { $0 * rate / 3600 }))
+                    .foregroundStyle(.secondary)
+            }
+        }.font(.caption.monospacedDigit())
+    }
+    private func comparison(_ title: String, _ a: Double?, _ b: Double?) -> some View {
+        HStack { Text(title); Spacer(); Text(money(a) + " / " + money(b)).monospacedDigit() }.font(.caption)
+    }
+    private func money(_ n: Double?) -> String { n.map { ($0 / 100).formatted(.currency(code: "USD")) } ?? "—" }
+    private func hours(_ seconds: Double?) -> String { seconds.map { String(format: "%.2f h", $0 / 3600) } ?? "—" }
+
+    @MainActor
+    private func load() async {
+        sequence += 1
+        let seq = sequence
+        do {
+            let result: Payload = try await env.apiClient.get(path: path)
+            guard seq == sequence else { return }
+            if data?.job?.version != result.job?.version {
+                crew = result.job?.tasks.last(where: { $0.crew > 0 })?.crew ?? 1
+            }
+            data = result
+            loaded = Date()
+            offline = false
+        } catch {
+            if seq == sequence && !Task.isCancelled { offline = true }
+        }
+    }
+
+    @MainActor
+    private func change(_ job: Job, _ step: Step, _ action: String) async {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        let input = Change(version: job.version, action: action, task: step.id, crew: ["start","resize"].contains(action) ? crew : nil)
+        do {
+            let _: Saved = try await env.apiClient.post(path: path, body: input)
+        } catch { self.error = (error as? APIError)?.message ?? "Change unconfirmed. Check the refreshed timer." }
+        await load()
+        busy = false
     }
 }
