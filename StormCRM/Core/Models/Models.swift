@@ -390,14 +390,14 @@ struct LineItemDTO: Decodable, Identifiable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
+        sku = try container.decodeIfPresent(String.self, forKey: .sku)
+        imageUrl = try container.decodeIfPresent(String.self, forKey: .imageUrl)
         let nested = try container.decodeIfPresent(PriceBookRef.self, forKey: .priceBookItem)
         priceBookItemId = try container.decodeIfPresent(String.self, forKey: .priceBookItemId) ?? nested?.id
         name = try container.decode(String.self, forKey: .name)
         description = try container.decodeIfPresent(String.self, forKey: .description)
         quantity = try container.decodeFlexibleDouble(forKey: .quantity) ?? 0
         unitPrice = try container.decodeFlexibleDouble(forKey: .unitPrice)
-        sku = try container.decodeIfPresent(String.self, forKey: .sku)
-        imageUrl = try container.decodeIfPresent(String.self, forKey: .imageUrl)
             ?? (try container.decodeFlexibleDouble(forKey: .price))
             ?? nested?.unitPrice
             ?? 0
