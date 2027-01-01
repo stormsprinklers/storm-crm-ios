@@ -166,15 +166,18 @@ struct PriceBookItemDTO: Decodable, Identifiable, Hashable {
         id = try container.decode(String.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
         description = try container.decodeIfPresent(String.self, forKey: .description)
-        unitPrice = try container.decodeFlexibleDouble(forKey: .unitPrice)
-            ?? (try container.decodeFlexibleDouble(forKey: .price))
-            ?? (try container.decodeFlexibleDouble(forKey: .defaultPrice))
-            ?? (try container.decodeFlexibleDouble(forKey: .sellPrice))
-            ?? (try container.decodeFlexibleDouble(forKey: .amount))
-            ?? (try container.decodeFlexibleDouble(forKey: .basePrice))
-            ?? (try container.decodeFlexibleDouble(forKey: .calculatedPrice))
-            ?? (try container.decodeFlexibleDouble(forKey: .defaultUnitPrice))
-            ?? 0
+        let priceKeys: [CodingKeys] = [
+            .unitPrice, .price, .defaultPrice, .sellPrice, .amount,
+            .basePrice, .calculatedPrice, .defaultUnitPrice,
+        ]
+        var decodedPrice: Double = 0
+        for key in priceKeys {
+            if let price = try container.decodeFlexibleDouble(forKey: key) {
+                decodedPrice = price
+                break
+            }
+        }
+        unitPrice = decodedPrice
         lastCalculatedPrice = try container.decodeFlexibleDouble(forKey: .lastCalculatedPrice)
         pricingMode = try container.decodeIfPresent(String.self, forKey: .pricingMode)
         priceBreakdown = try container.decodeIfPresent(PriceBookPriceBreakdownDTO.self, forKey: .priceBreakdown)
