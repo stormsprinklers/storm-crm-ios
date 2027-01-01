@@ -42,9 +42,6 @@ struct CustomerTagsAndFlagsSection: View {
                 if canEditTags {
                     VStack(alignment: .leading, spacing: 10) {
                         StormSectionHeader(title: "Tags", systemImage: "tag")
-                        Text("Use tags to segment customers for marketing and notes in the field.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
 
                         HStack(spacing: 8) {
                             TextField("Add tag…", text: $tagDraft)

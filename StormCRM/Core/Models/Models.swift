@@ -97,6 +97,7 @@ struct VisitsListResponse: Decodable {
 }
 
 struct CustomersListResponse: Decodable {
+    let total: Int?
     let customers: [CustomerDTO]
 }
 

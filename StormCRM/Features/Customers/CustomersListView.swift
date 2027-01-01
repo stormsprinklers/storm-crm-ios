@@ -6,9 +6,19 @@ final class CustomersListViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var error: String?
 
+    @Published private(set) var nextPage: Int?
+    private var currentSearch = ""
     private var loadGeneration = 0
 
-    func load(api: APIClient, search: String) async {
+    func load(api: APIClient, search: String, page: Int = 1) async {
+        let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if page == 1 {
+            if trimmed != currentSearch { customers = [] }
+            currentSearch = trimmed
+            nextPage = nil
+        } else {
+            guard !isLoading, page == nextPage, trimmed == currentSearch else { return }
+        }
         loadGeneration += 1
         let generation = loadGeneration
         isLoading = true
@@ -16,7 +26,8 @@ final class CustomersListViewModel: ObservableObject {
         defer { if generation == loadGeneration { isLoading = false } }
 
         var query: [URLQueryItem] = [URLQueryItem(name: "status", value: "ALL")]
-        let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        query.append(URLQueryItem(name: "page", value: String(page)))
+        query.append(URLQueryItem(name: "pageSize", value: "20"))
         if !trimmed.isEmpty {
             query.append(URLQueryItem(name: "search", value: trimmed))
         }
@@ -27,11 +38,16 @@ final class CustomersListViewModel: ObservableObject {
                 query: query
             )
             guard generation == loadGeneration, !Task.isCancelled else { return }
-            customers = response.customers
+            var rows = page == 1 ? [] : customers
+            var seen = Set(rows.map(\.id))
+            rows.append(contentsOf: response.customers.filter { seen.insert($0.id).inserted })
+            customers = rows
+            let more = response.total.map { page * 20 < $0 } ?? (response.customers.count == 20)
+            nextPage = more && !response.customers.isEmpty ? page + 1 : nil
         } catch {
             guard generation == loadGeneration, !Task.isCancelled else { return }
             self.error = (error as? APIError)?.message ?? error.localizedDescription
-            customers = []
+            if page == 1 { customers = [] }
         }
     }
 }
@@ -61,9 +77,23 @@ struct CustomersListView: View {
                         description: Text(viewModel.error ?? "Try a different search or add a customer.")
                     )
                 } else {
-                    List(viewModel.customers) { customer in
-                        NavigationLink(value: CustomerListRoute.detail(id: customer.id)) {
-                            CustomerListRow(customer: customer)
+                    List {
+                        ForEach(viewModel.customers) { customer in
+                            NavigationLink(value: CustomerListRoute.detail(id: customer.id)) {
+                                CustomerListRow(customer: customer)
+                            }
+                        }
+                        if let page = viewModel.nextPage {
+                            if let error = viewModel.error {
+                                Button("Retry · " + error) {
+                                    Task { await viewModel.load(api: env.apiClient, search: search, page: page) }
+                                }
+                            } else {
+                                ProgressView().frame(maxWidth: .infinity)
+                                    .task(id: page) {
+                                        await viewModel.load(api: env.apiClient, search: search, page: page)
+                                    }
+                            }
                         }
                     }
                     .listStyle(.plain)

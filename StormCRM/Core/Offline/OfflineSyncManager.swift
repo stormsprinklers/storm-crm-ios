@@ -14,6 +14,7 @@ final class OfflineSyncManager: ObservableObject {
     private let modelContainer: ModelContainer
     private var apiClient: APIClient?
     private var flushTask: Task<Void, Never>?
+    private var prefetching = Set<String>()
     private let maxRetries = 8
     private var openTimeSegment: TechTimeSegmentDTO?
 
@@ -221,12 +222,15 @@ final class OfflineSyncManager: ObservableObject {
 
     /// Downloads full visit + checklist payloads for jobs in the ±3 day window.
     func prefetchNearbyVisitDetails(from visits: [VisitDTO], api: APIClient) {
+        guard isOnline else { return }
         let nearby = visits.filter { visit in
             OfflineVisitWindow.contains(startAt: visit.startAt)
                 && !hasPendingChanges(forVisitId: visit.id)
+                && prefetching.insert(visit.id).inserted
         }
-        guard !nearby.isEmpty, isOnline else { return }
+        guard !nearby.isEmpty else { return }
         Task {
+            defer { prefetching.subtract(nearby.map(\.id)) }
             await withTaskGroup(of: Void.self) { group in
                 var inFlight = 0
                 for visit in nearby {

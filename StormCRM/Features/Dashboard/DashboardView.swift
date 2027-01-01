@@ -9,6 +9,16 @@ struct DashboardWeeklyStats: Equatable {
 
 @MainActor
 final class DashboardViewModel: ObservableObject {
+    @Published var profile: EmployeeProfile?
+    struct EmployeeProfile: Decodable {
+        let id: String
+        let photoUrl: String?
+    }
+
+    private func loadProfile(api: APIClient) async {
+        profile = try? await api.get(path: "/api/account/profile")
+    }
+
     @Published var nextJob: VisitDTO?
     @Published var weeklyStats: DashboardWeeklyStats?
     @Published var isLoading = false
@@ -22,7 +32,8 @@ final class DashboardViewModel: ObservableObject {
         async let scheduleLoad: Void = loadNextJob(api: api, offlineSync: offlineSync)
         async let statsLoad: Void = loadWeeklyStats(api: api, user: user)
 
-        _ = await (scheduleLoad, statsLoad)
+        async let profileLoad: Void = loadProfile(api: api)
+        _ = await (scheduleLoad, statsLoad, profileLoad)
     }
 
     func refresh(api: APIClient, user: UserDTO?, offlineSync: OfflineSyncManager?) async {
@@ -242,13 +253,18 @@ struct DashboardView: View {
 
     @ViewBuilder
     private func greetingSection(user: UserDTO) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(greeting)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Text(user.name)
-                .font(.title2.bold())
-                .foregroundStyle(StormTheme.navy)
+        HStack(spacing: 12) {
+            EmployeeAvatar(person: NamedColor(id: user.id, name: user.name, color: nil,
+                photoUrl: viewModel.profile?.id == user.id ? viewModel.profile?.photoUrl : nil), size: 52)
+                .id(user.id)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(greeting)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text(user.name)
+                    .font(.title2.bold())
+                    .foregroundStyle(StormTheme.navy)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

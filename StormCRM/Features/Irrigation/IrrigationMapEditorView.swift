@@ -56,9 +56,6 @@ struct IrrigationMapEditorView: View {
 
                         mapSection
 
-                        Text("Tap to place points · Pinch to zoom · Double-tap to reset zoom")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
 
                         zoneTabs
                         drawControls

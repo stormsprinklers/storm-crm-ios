@@ -18,6 +18,9 @@ struct MoreView: View {
                         LabeledContent("Name", value: user.name)
                         LabeledContent("Email", value: user.email)
                         LabeledContent("Role", value: user.role.replacingOccurrences(of: "_", with: " "))
+                        NavigationLink { CRMFieldToolView(tool: .account) } label: {
+                            Label("Account Settings", systemImage: "person.crop.circle")
+                        }
                         NavigationLink {
                             CompanySwitcherView()
                         } label: {
@@ -34,8 +37,6 @@ struct MoreView: View {
                     } label: {
                         Label("Appearance", systemImage: "moon.circle")
                     }
-                } footer: {
-                    Text("Choose System to match your iPhone Light/Dark setting. Light or Dark locks the app to that look.")
                 }
 
                 Section("Tools") {
@@ -217,9 +218,7 @@ private struct NotificationSettingsView: View {
                 Button("Send test notification") {
                     Task { busy = true; await push.sendTest(api: env.apiClient); busy = false }
                 }.disabled(busy || push.serverConfigured == false)
-            } header: { Text("Push notifications") } footer: {
-                Text("Allow alerts, sounds and badges to receive new messages while Radar is closed or your iPhone is locked.")
-            }
+            } header: { Text("Push notifications") }
             if let message = push.lastError { Section("Status") { Text(message).foregroundStyle(.secondary) } }
             if let message = push.testResult { Section { Text(message) } }
         }

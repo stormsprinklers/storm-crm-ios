@@ -98,16 +98,16 @@ enum APIDateFormatting {
     }
 
     static func parse(_ iso: String) -> Date? {
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = withFraction.date(from: iso) { return date }
-
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        if let date = standard.date(from: iso) { return date }
-
-        let basic = ISO8601DateFormatter()
-        basic.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime]
+        if let date = try? fractional.parse(iso) { return date }
+        if let date = try? standard.parse(iso) { return date }
         return basic.date(from: iso)
     }
+
+    private static let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let standard = Date.ISO8601FormatStyle()
+    private static let basic: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime]
+        return formatter
+    }()
 }

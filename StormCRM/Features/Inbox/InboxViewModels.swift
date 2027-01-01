@@ -64,6 +64,7 @@ final class InboxListViewModel: ObservableObject {
             let response: ConversationsListResponse = try await api.get(path: path, query: query)
             conversations = response.conversations
         } catch {
+            if !Task.isCancelled { conversations = [] }
             guard !Task.isCancelled else { return }
             self.error = (error as? APIError)?.message ?? error.localizedDescription
         }
@@ -102,6 +103,7 @@ final class SmsConversationViewModel: ObservableObject {
         if !silent { error = nil }
         do {
             let response: MessagesResponse = try await api.get(path: APIPath.smsMessages(conversationId))
+            guard !Task.isCancelled else { return }
             conversation = response.conversation
             if !silent { NotificationCenter.default.post(name: Notification.Name("stormcrm.inboxReadUpdated"), object: nil) }
             // Avoid republishing an identical list — replacing the array every poll rebuilds
@@ -111,6 +113,17 @@ final class SmsConversationViewModel: ObservableObject {
                 messages = next
             }
         } catch {
+            guard !Task.isCancelled else { return }
+            if let apiError = error as? APIError {
+                switch apiError {
+                case .forbidden, .unauthorized, .badRequest:
+                    conversation = nil
+                    messages = []
+                    self.error = apiError.message
+                    stopPolling()
+                default: break
+                }
+            }
             if !silent {
                 self.error = (error as? APIError)?.message ?? error.localizedDescription
             }

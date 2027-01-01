@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import AVFoundation
 
 struct InboxHubView: View {
     @EnvironmentObject private var env: AppEnvironment
@@ -208,6 +209,20 @@ struct SmsConversationView: View {
     @StateObject private var viewModel = SmsConversationViewModel()
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showCamera = false
+    @StateObject private var audio = RecordingPlayback()
+    @State private var calls: [CustomerCall] = []
+    @State private var timeline: [ThreadEvent] = []
+
+    private var customerId: String? {
+        scope == .customers ? viewModel.conversation?.customer?.id : nil
+    }
+
+    private func updateTimeline(_ messages: [MessageDTO]) {
+        let events = messages.map(ThreadEvent.message) + calls.map(ThreadEvent.call)
+        timeline = events.map { ($0, APIDateFormatting.parse($0.timestamp) ?? Date.distantPast) }
+            .sorted { $0.1 < $1.1 }.map { $0.0 }
+    }
+
     /// When false, the user has scrolled up to read history — don't yank them to the latest message.
     @State private var isPinnedToBottom = true
     @State private var viewportHeight: CGFloat = 0
@@ -216,9 +231,16 @@ struct SmsConversationView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 12) {
-                    ForEach(viewModel.messages) { message in
-                        SmsMessageBubble(message: message)
-                            .id(message.id)
+                    ForEach(timeline) { event in
+                        switch event {
+                        case .message(let message):
+                            SmsMessageBubble(message: message).id(event.id)
+                        case .call(let call):
+                            CallRow(call: call, audio: audio)
+                                .padding(.horizontal, 12)
+                                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                                .id(event.id)
+                        }
                     }
                     GeometryReader { geometry in
                         Color.clear.preference(key: SmsThreadBottomPreference.self, value: geometry.frame(in: .named("smsViewport")).maxY)
@@ -231,7 +253,21 @@ struct SmsConversationView: View {
             .onPreferenceChange(SmsThreadBottomPreference.self) { bottom in isPinnedToBottom = bottom <= viewportHeight + 48 }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: viewModel.messages.last?.id) { oldId, newId in
+            .onReceive(viewModel.$messages) { messages in
+                updateTimeline(messages)
+            }
+            .task(id: customerId) {
+                calls = []
+                audio.stop()
+                updateTimeline(viewModel.messages)
+                guard let id = customerId else { return }
+                let response: CustomerCallsResponse? = try? await env.apiClient.get(
+                    path: APIPath.customer(id) + "/calls", query: [URLQueryItem(name: "linkedOnly", value: "true")])
+                guard !Task.isCancelled, id == customerId else { return }
+                calls = response?.calls ?? []
+                updateTimeline(viewModel.messages)
+            }
+            .onChange(of: timeline.last?.id) { oldId, newId in
                 guard let newId, newId != oldId else { return }
                 // First load (oldId == nil) or user is already at the bottom.
                 guard oldId == nil || isPinnedToBottom else { return }
@@ -249,6 +285,13 @@ struct SmsConversationView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                if scope == .customers, let id = viewModel.conversation?.customer?.id {
+                    NavigationLink {
+                        CustomerCallHistory(customerId: id)
+                    } label: {
+                        Label("Calls and transcripts", systemImage: "waveform")
+                    }
+                }
                 if let phone = callPhone {
                     Button {
                         Task {
@@ -269,7 +312,7 @@ struct SmsConversationView: View {
             await viewModel.load(api: env.apiClient, conversationId: conversationId)
             viewModel.startPolling(api: env.apiClient, conversationId: conversationId)
         }
-        .onDisappear { viewModel.stopPolling() }
+        .onDisappear { viewModel.stopPolling(); audio.stop() }
         .sheet(isPresented: $showCamera) {
             CameraImagePicker { image in
                 Task {
@@ -639,4 +682,147 @@ typealias MessagesHubView = InboxHubView
 private struct SmsThreadBottomPreference: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private enum ThreadEvent: Identifiable {
+    case message(MessageDTO)
+    case call(CustomerCall)
+
+    var id: String {
+        switch self {
+        case .message(let value): return value.id
+        case .call(let value): return "call-" + value.id
+        }
+    }
+
+    var timestamp: String {
+        switch self {
+        case .message(let value): return value.displayDate
+        case .call(let value): return value.startedAt
+        }
+    }
+}
+
+private struct CustomerCallsResponse: Decodable {
+    let calls: [CustomerCall]
+}
+
+private struct CustomerCall: Identifiable, Decodable {
+    let id: String
+    let startedAt: String
+    let direction: String
+    let status: String
+    let hasRecording: Bool
+    let transcript: String?
+}
+
+struct CustomerCallHistory: View {
+    let customerId: String
+    @EnvironmentObject private var env: AppEnvironment
+    @State private var calls: [CustomerCall] = []
+    @State private var loading = true
+    @State private var error: String?
+    @StateObject private var audio = RecordingPlayback()
+
+    var body: some View {
+        List {
+            if let error { Text(error).foregroundStyle(.red) }
+            if loading {
+                ProgressView()
+            } else if calls.isEmpty && error == nil {
+                Text("No calls").foregroundStyle(.secondary)
+            }
+            ForEach(calls) { call in
+                CallRow(call: call, audio: audio)
+            }
+        }
+        .navigationTitle("Call history")
+        .task(id: customerId) { await load() }
+        .refreshable { await load() }
+        .onDisappear { audio.stop() }
+    }
+
+    private func load() async {
+        audio.stop()
+        error = nil
+        defer { loading = false }
+        do {
+            let response: CustomerCallsResponse = try await env.apiClient.get(path: APIPath.customer(customerId) + "/calls")
+            guard !Task.isCancelled else { return }
+            calls = response.calls
+        } catch {
+            calls = []
+            self.error = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+
+}
+
+private struct CallRow: View {
+    @EnvironmentObject private var env: AppEnvironment
+    let call: CustomerCall
+    @ObservedObject var audio: RecordingPlayback
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(call.direction == "INBOUND" ? "Incoming call" : "Outgoing call").font(.headline)
+            Text(APIDateFormatting.displayString(from: call.startedAt) + " · " + call.status)
+                .font(.caption).foregroundStyle(.secondary)
+            if call.hasRecording {
+                Button {
+                    if audio.selected == call.id { audio.stop() } else { audio.play(call, api: env.apiClient) }
+                } label: {
+                    if audio.pending == call.id { ProgressView() }
+                    else if audio.selected == call.id { Label("Stop recording", systemImage: "stop.fill") }
+                    else { Label("Play recording", systemImage: "play.fill") }
+                }
+                .buttonStyle(.borderless)
+            }
+            if let (id, message) = audio.error, id == call.id { Text(message).foregroundStyle(.red) }
+            if let transcript = call.transcript, !transcript.isEmpty {
+                DisclosureGroup("Transcript") {
+                    Text(transcript).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                }
+            }
+        }.padding(.vertical, 4)
+    }
+}
+
+@MainActor
+private final class RecordingPlayback: ObservableObject {
+    @Published var error: (String, String)?
+    private var player: AVAudioPlayer?
+    @Published private(set) var selected: String?
+    @Published private(set) var pending: String?
+    private var playback: Task<Void, Never>?
+
+    func stop() {
+        playback?.cancel()
+        player?.stop()
+        player = nil
+        pending = nil
+        selected = nil
+    }
+
+    func play(_ call: CustomerCall, api: APIClient) {
+        stop()
+        error = nil
+        selected = call.id
+        pending = call.id
+        playback = Task {
+            do {
+                let data = try await api.getData(path: "/api/voice/calls/history/\(call.id)/recording")
+                try Task.checkCancellation()
+                let audio = try AVAudioPlayer(data: data)
+                guard audio.play() else { throw APIError.server("Playback unavailable") }
+                player = audio
+                pending = nil
+                while audio.isPlaying { try await Task.sleep(for: .milliseconds(300)) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.error = (call.id, "Could not play recording. " + error.localizedDescription)
+            }
+            if !Task.isCancelled { stop() }
+        }
+    }
 }

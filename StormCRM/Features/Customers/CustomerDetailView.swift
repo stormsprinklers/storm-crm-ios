@@ -24,6 +24,11 @@ final class CustomerDetailViewModel: ObservableObject {
             history = try await historyTask
             notes = (try? await notesTask) ?? []
         } catch {
+            guard !Task.isCancelled else { return }
+            customer = nil
+            properties = []
+            history = nil
+            notes = []
             self.error = (error as? APIError)?.message ?? error.localizedDescription
         }
     }
@@ -355,6 +360,11 @@ struct CustomerContactCard: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(StormTheme.sky)
                     Text(phone).font(.caption).foregroundStyle(.secondary)
+                }
+                NavigationLink {
+                    CustomerCallHistory(customerId: customer.id)
+                } label: {
+                    Label("Call history", systemImage: "phone.arrow.up.right")
                 }
                 if let email = customer.email, !email.isEmpty {
                     Link(destination: URL(string: "mailto:\(email)")!) {

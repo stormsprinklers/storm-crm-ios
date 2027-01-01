@@ -490,11 +490,7 @@ struct VisitChecklistLauncherSection: View {
                     .font(.subheadline)
                     .foregroundStyle(checklists.isEmpty ? .secondary : StormTheme.navy)
 
-                if checklists.isEmpty {
-                    Text("Tap + to add a checklist from your templates.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
+                if !checklists.isEmpty {
                     Button("Open checklist") {
                         showChecklist = true
                     }

@@ -2,7 +2,18 @@ import SwiftUI
 
 @MainActor
 final class ScheduleViewModel: ObservableObject {
-    @Published var jobs: [VisitDTO] = []
+    @Published private(set) var days: [Date: [VisitDTO]] = [:]
+
+    private func index(_ jobs: [VisitDTO]) {
+        var seen = Set<String>()
+        let calendar = Calendar.current
+        var grouped: [Date: [VisitDTO]] = [:]
+        for job in jobs where seen.insert(job.id).inserted {
+            guard let start = APIDateFormatting.parse(job.startAt) else { continue }
+            grouped[calendar.startOfDay(for: start), default: []].append(job)
+        }
+        days = grouped
+    }
     @Published var isLoading = false
     @Published var error: String?
 
@@ -18,14 +29,12 @@ final class ScheduleViewModel: ObservableObject {
         let calendar = Calendar.current
         let weekStart = calendar.dateInterval(of: .weekOfYear, for: date)?.start
             ?? calendar.startOfDay(for: date)
-        let rangeStart = calendar.date(byAdding: .day, value: -14, to: weekStart) ?? weekStart
-        guard let rangeEndDay = calendar.date(byAdding: .day, value: 20, to: weekStart),
-              let rangeEnd = calendar.date(bySettingHour: 23, minute: 59, second: 59, of: rangeEndDay)
-        else { return }
+        let rangeStart = weekStart
+        guard !Task.isCancelled, let rangeEnd = calendar.date(byAdding: .day, value: 7, to: weekStart) else { return }
 
         if offlineSync?.isOnline == false {
             let cached = offlineSync?.cachedVisits(from: rangeStart, to: rangeEnd) ?? []
-            jobs = cached
+            index(cached)
             if cached.isEmpty {
                 error = "You're offline and no cached schedule is available yet."
             }
@@ -41,21 +50,25 @@ final class ScheduleViewModel: ObservableObject {
                 ]
             )
             guard generation == loadGeneration, !Task.isCancelled else { return }
-            jobs = response
-            offlineSync?.cacheVisits(jobs)
-            offlineSync?.prefetchNearbyVisitDetails(from: jobs, api: api)
+            index(response)
+            let window = OfflineVisitWindow.range()
+            let nearby = days.filter { $0.key >= window.start && $0.key <= window.end }.flatMap(\.value)
+            if !nearby.isEmpty {
+                offlineSync?.cacheVisits(nearby)
+                offlineSync?.prefetchNearbyVisitDetails(from: nearby, api: api)
+            }
         } catch {
             guard generation == loadGeneration, !Task.isCancelled else { return }
             if let apiError = error as? APIError {
                 switch apiError {
                 case .unauthorized, .forbidden:
-                    jobs = []; self.error = apiError.message; return
+                    days = [:]; self.error = apiError.message; return
                 default: break
                 }
             }
             let cached = offlineSync?.cachedVisits(from: rangeStart, to: rangeEnd) ?? []
             if !cached.isEmpty {
-                jobs = cached
+                index(cached)
                 self.error = nil
             } else {
                 self.error = (error as? APIError)?.message ?? error.localizedDescription
@@ -65,11 +78,7 @@ final class ScheduleViewModel: ObservableObject {
 
     func jobCount(on day: Date, assignedTo employeeId: String, calendar: Calendar = .current) -> Int {
         let target = calendar.startOfDay(for: day)
-        return jobs.filter { job in
-            guard matchesEmployee(job, employeeId) else { return false }
-            guard let start = APIDateFormatting.parse(job.startAt) else { return false }
-            return calendar.isDate(start, inSameDayAs: target)
-        }.count
+        return days[target]?.filter { matchesEmployee($0, employeeId) }.count ?? 0
     }
 
     func matchesEmployee(_ job: VisitDTO, _ employeeId: String) -> Bool {
@@ -206,7 +215,6 @@ struct ScheduleView: View {
     @State private var jobToDelete: VisitDTO?
     @State private var isDeleting = false
     @State private var showTimeOffRequest = false
-    @State private var slideForward = true
 
     private var calendar: Calendar { Calendar.current }
 
@@ -227,17 +235,7 @@ struct ScheduleView: View {
 
     private var jobsForSelectedDay: [VisitDTO] {
         let day = calendar.startOfDay(for: selectedDate)
-        return viewModel.jobs
-            .filter { job in
-                guard viewModel.matchesEmployee(job, selectedEmployeeId) else { return false }
-                guard let start = APIDateFormatting.parse(job.startAt) else { return false }
-                return calendar.isDate(start, inSameDayAs: day)
-            }
-            .sorted {
-                let left = APIDateFormatting.parse($0.startAt) ?? .distantFuture
-                let right = APIDateFormatting.parse($1.startAt) ?? .distantFuture
-                return left < right
-            }
+        return (viewModel.days[day] ?? []).filter { viewModel.matchesEmployee($0, selectedEmployeeId) }
     }
 
     var body: some View {
@@ -290,16 +288,18 @@ struct ScheduleView: View {
             .task { await loadInitial() }
             .onAppear { consumePendingDeepLink() }
             .onChange(of: env.selectedTab) { _, tab in
-                if tab == .schedule { Task { await reload() } }
+                if tab == .schedule && !viewModel.days.isEmpty { Task { await reload() } }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await reload() } }
+                if phase == .active && env.selectedTab == .schedule { Task { await reload() } }
             }
             .onChange(of: env.deepLinkNavigation) { _, _ in
                 consumePendingDeepLink()
             }
-            .onChange(of: selectedDate) { _, _ in
-                Task { await viewModel.load(api: env.apiClient, around: selectedDate, offlineSync: env.offlineSync) }
+            .task(id: weekStart) {
+                // SwiftUI cancels the sleep or URLSession request on the next week change.
+                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                await reload()
             }
             .sheet(item: $jobToEdit) { job in
                 ScheduleJobEditSheet(job: job) {
@@ -348,11 +348,11 @@ struct ScheduleView: View {
 
             Divider()
 
-            if viewModel.isLoading && viewModel.jobs.isEmpty {
+            if viewModel.isLoading && jobsForSelectedDay.isEmpty {
                 Spacer()
                 ProgressView("Loading schedule…")
                 Spacer()
-            } else if let error = viewModel.error, viewModel.jobs.isEmpty {
+            } else if let error = viewModel.error, jobsForSelectedDay.isEmpty {
                 ContentUnavailableView(
                     "Could not load schedule",
                     systemImage: "exclamationmark.triangle",
@@ -360,15 +360,15 @@ struct ScheduleView: View {
                 )
             } else {
                 ScheduleDayTimeline(
-                    jobs: jobsForSelectedDay,
+                    columns: ScheduleColumn.make(jobsForSelectedDay, filter: selectedEmployeeId, split: canViewOthers),
                     day: calendar.startOfDay(for: selectedDate),
                     colorMode: colorMode,
                     canEdit: canEditSchedule,
-                    onTapSlot: { start in
+                    onTapSlot: { start, technician in
                         guard canEditSchedule else { return }
                         createContext = ScheduleCreateContext(
                             start: start,
-                            assignedUserId: selectedEmployeeId.isEmpty ? nil : selectedEmployeeId
+                            assignedUserId: canViewOthers ? (technician ?? (selectedEmployeeId.isEmpty ? nil : selectedEmployeeId)) : env.auth.user?.id
                         )
                     },
                     onEdit: { job in jobToEdit = job },
@@ -377,14 +377,6 @@ struct ScheduleView: View {
                         shiftDay(by: delta)
                     }
                 )
-                .id(selectedDate)
-                .transition(.asymmetric(insertion: .move(edge: slideForward ? .trailing : .leading), removal: .move(edge: slideForward ? .leading : .trailing)))
-                if canEditSchedule {
-                    Text("Tap an empty time to add a job.")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .padding(.vertical, 6)
-                }
             }
         }.clipped()
     }
@@ -405,7 +397,6 @@ struct ScheduleView: View {
     }
 
     private func loadInitial() async {
-        await viewModel.load(api: env.apiClient, around: selectedDate, offlineSync: env.offlineSync)
         if serviceAreas.isEmpty {
             let filters = try? await env.apiClient.get(path: APIPath.scheduleFilters) as ScheduleFiltersResponse
             if canViewOthers {
@@ -413,9 +404,7 @@ struct ScheduleView: View {
             }
             serviceAreas = filters?.serviceAreas ?? []
         }
-        if let me = env.auth.user?.id, !canViewOthers {
-            selectedEmployeeId = me
-        }
+        // Field responses already include only permitted jobs, including crew assignments.
     }
 
     private func reload() async {
@@ -434,32 +423,23 @@ struct ScheduleView: View {
     }
 
     private func shiftWeek(by delta: Int) {
-        guard let newWeekStart = calendar.date(byAdding: .weekOfYear, value: delta, to: weekStart),
-              let weekday = calendar.dateComponents([.weekday], from: selectedDate).weekday,
-              let newSelected = calendar.date(bySetting: .weekday, value: weekday, of: newWeekStart)
-        else { return }
-        withAnimation(.easeInOut(duration: 0.2)) {
-            selectedDate = calendar.startOfDay(for: newSelected)
-        }
+        shiftDay(by: 7 * delta)
     }
 
     private func shiftDay(by delta: Int) {
         guard let newDate = calendar.date(byAdding: .day, value: delta, to: selectedDate) else { return }
-        slideForward = delta > 0
-        withAnimation(.interactiveSpring(response: 0.16, dampingFraction: 1)) {
-            selectedDate = calendar.startOfDay(for: newDate)
-        }
+        selectedDate = calendar.startOfDay(for: newDate)
     }
 }
 
 // MARK: - Day timeline
 
 private struct ScheduleDayTimeline: View {
-    let jobs: [VisitDTO]
+    let columns: [ScheduleColumn]
     let day: Date
     var colorMode: ScheduleColorMode = .technician
     var canEdit: Bool
-    var onTapSlot: (Date) -> Void
+    var onTapSlot: (Date, String?) -> Void
     var onEdit: (VisitDTO) -> Void
     var onDelete: (VisitDTO) -> Void
     var onShiftDay: (Int) -> Void
@@ -478,63 +458,72 @@ private struct ScheduleDayTimeline: View {
     private var scheduleTimeZone: TimeZone { .current }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { timeline in
+        GeometryReader { geo in
+            let available = max(60, geo.size.width - gutter)
+            let width = max(available / CGFloat(columns.count), columns.count > 1 ? 155 : 60)
             ScrollView {
-                GeometryReader { geo in
-                    let laneWidth = max(geo.size.width - gutter - 12, 60)
-                    ZStack(alignment: .topLeading) {
+                HStack(alignment: .top, spacing: 0) {
+                    VStack(spacing: 0) {
                         ForEach(hourLanes, id: \.self) { hour in
-                            hourLane(hour, laneWidth: laneWidth)
+                            Text(hourLabel(hour)).font(.caption2).foregroundStyle(.secondary)
+                                .frame(width: gutter - 6, height: hourHeight, alignment: .topTrailing)
                         }
-                        ForEach(jobs) { job in
-                            jobBlock(job, laneWidth: laneWidth)
+                    }.padding(.top, 32)
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: 0) {
+                            ForEach(columns) { column in
+                                lane(column, width: width)
+                            }
                         }
-                        nowIndicator(at: timeline.date, width: geo.size.width)
+                    }
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    .frame(height: contentHeight + 32)
+                }
+                .overlay(alignment: .topLeading) {
+                    if calendar.isDateInToday(day) {
+                        TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                            nowIndicator(at: timeline.date, width: geo.size.width)
+                        }.offset(y: 32).allowsHitTesting(false)
                     }
                 }
-                .frame(height: contentHeight)
             }
+            .modifier(ScheduleHorizontalSwipe { delta in
+                if width * CGFloat(columns.count) <= available + 0.5 { onShiftDay(delta) }
+            })
         }
-        // Swipe the day timeline left/right to change days (vertical scroll still works).
-        .modifier(ScheduleHorizontalSwipe { delta in
-            onShiftDay(delta)
-        })
     }
 
-    @ViewBuilder
-    private func hourLane(_ hour: Int, laneWidth: CGFloat) -> some View {
-        let y = vPadding + CGFloat(hour - startHour) * hourHeight
-        ZStack(alignment: .topLeading) {
-            Rectangle()
-                .fill(Color(.separator).opacity(0.4))
-                .frame(height: 0.5)
-
-            Text(hourLabel(hour))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .frame(width: gutter - 8, alignment: .trailing)
-                .offset(y: -6)
-
-            // A Button can fire on release after the simultaneous day-swipe.
-            // TapGesture cancels as soon as the finger drags, including vertical scroll.
-            Rectangle().fill(Color.clear)
-                .frame(width: laneWidth, height: hourHeight)
-                .contentShape(Rectangle())
-                .onTapGesture { createAtHour(hour) }
-                .accessibilityElement()
-                .accessibilityLabel("Add job at \(hourLabel(hour))")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { createAtHour(hour) }
-                .allowsHitTesting(canEdit)
-                .offset(x: gutter)
-        }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .offset(y: y)
+    private func lane(_ column: ScheduleColumn, width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Text(column.name).font(.caption.bold()).lineLimit(1)
+                .frame(width: width, height: 32).background(.thinMaterial)
+            ZStack(alignment: .topLeading) {
+                VStack(spacing: 0) {
+                    ForEach(hourLanes, id: \.self) { hour in
+                        Rectangle().fill(Color.clear).frame(width: width, height: hourHeight)
+                            .overlay(alignment: .top) { Divider() }
+                            .contentShape(Rectangle())
+                            .onTapGesture { createAtHour(hour, column.technician) }
+                            .accessibilityElement()
+                            .accessibilityLabel("Add job for \(column.name) at \(hourLabel(hour))")
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { createAtHour(hour, column.technician) }
+                            .allowsHitTesting(canEdit)
+                    }
+                }.padding(.vertical, vPadding)
+                ForEach(column.items) { item in
+                    let slot = width / CGFloat(item.count)
+                    jobBlock(item.job, laneWidth: max(1, slot - 3))
+                        .offset(x: CGFloat(item.index) * slot)
+                }
+            }
+            .overlay(alignment: .leading) { Divider() }
+        }.frame(width: width)
     }
 
-    private func createAtHour(_ hour: Int) {
+    private func createAtHour(_ hour: Int, _ technician: String?) {
         guard canEdit, let date = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day) else { return }
-        onTapSlot(date)
+        onTapSlot(date, technician)
     }
 
     @ViewBuilder
@@ -546,7 +535,7 @@ private struct ScheduleDayTimeline: View {
                 .clipped()
         }
         .buttonStyle(.plain)
-        .offset(x: gutter, y: layout.y)
+        .offset(y: layout.y)
         .contextMenu {
             if canEdit {
                 Button { onEdit(job) } label: { Label("Edit schedule", systemImage: "calendar.badge.clock") }
@@ -693,5 +682,47 @@ private struct ScheduleHorizontalSwipe: ViewModifier {
                     onSwipe(dx < 0 ? 1 : -1)
                 }
         )
+    }
+}
+
+private struct ScheduleColumn: Identifiable {
+    struct Item: Identifiable {
+        let job: VisitDTO
+        let index: Int
+        let count: Int
+        var id: String { job.id }
+    }
+
+    let id: String
+    let name: String
+    let technician: String?
+    let items: [Item]
+
+    static func make(_ jobs: [VisitDTO], filter: String, split: Bool) -> [Self] {
+        var groups: [String: [VisitDTO]] = [:]
+        var names: [String: String] = [:]
+        for job in jobs {
+            let people = (job.assignedUsers ?? []) + [job.assignedUser].compactMap { $0 }
+            var seen = Set<String>()
+            for person in people where split && (filter.isEmpty || filter == person.id) && seen.insert(person.id).inserted {
+                names[person.id] = person.name
+                groups[person.id, default: []].append(job)
+            }
+            if seen.isEmpty {
+                let key = split ? "crew:" + (job.crew?.id ?? "") : "mine"
+                names[key] = split ? (job.crew?.name ?? "Unassigned") : "My schedule"
+                groups[key, default: []].append(job)
+            }
+        }
+        if groups.isEmpty { return [Self(id: "empty", name: "", technician: nil, items: [])] }
+        return groups.map { key, visits in
+            let ordered = visits.compactMap { job -> (VisitDTO, Date, Date)? in
+                guard let start = APIDateFormatting.parse(job.startAt) else { return nil }
+                return (job, start, APIDateFormatting.parse(job.endAt) ?? start.addingTimeInterval(3600))
+            }.sorted { $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 < $1.1 }
+            let slots = ScheduleTimelineGeometry.slots(ordered.map { ($0.1, $0.2) })
+            let items = zip(ordered, slots).map { Item(job: $0.0.0, index: $0.1.index, count: $0.1.count) }
+            return Self(id: key, name: names[key] ?? "", technician: split && !key.hasPrefix("crew:") ? key : nil, items: items)
+        }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
     }
 }
