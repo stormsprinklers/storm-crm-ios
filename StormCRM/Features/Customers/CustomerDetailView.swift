@@ -19,8 +19,12 @@ final class CustomerDetailViewModel: ObservableObject {
             async let historyTask: CustomerHistoryDTO = api.get(path: APIPath.customerHistory(customerId))
             async let notesTask: [CustomerNoteDTO] = api.get(path: APIPath.customerNotes(customerId))
 
-            customer = try await customerTask
-            properties = try await propertiesTask
+            let (person, sites) = try await (customerTask, propertiesTask)
+            guard person.id == customerId, sites.allSatisfy({ $0.customerId == customerId }) else {
+                throw APIError.badRequest("Refresh this customer before continuing.")
+            }
+            properties = sites
+            customer = person
             history = try await historyTask
             notes = (try? await notesTask) ?? []
         } catch {
@@ -62,6 +66,9 @@ final class CustomerDetailViewModel: ObservableObject {
             body: update
         )
         customer = updated
+        if update.expectedAddress != nil {
+            await load(api: api, customerId: customerId)
+        }
         return updated
     }
 
@@ -114,7 +121,7 @@ struct CustomerDetailView: View {
                         DoNotServiceBanner()
                     }
 
-                    CustomerStatsCard(customer: customer)
+                    CustomerStatsCard(siteCount: viewModel.properties.isEmpty && ServiceAddress(customer).hasStreet ? 1 : viewModel.properties.count, customer: customer)
 
                     CustomerContactCard(
                         customer: customer,
@@ -128,14 +135,7 @@ struct CustomerDetailView: View {
                         }
                     )
 
-                    CustomerPropertiesSection(
-                        customerId: customerId,
-                        properties: viewModel.properties
-                    )
-
-                    if viewModel.properties.isEmpty, !customer.formattedAddress.isEmpty {
-                        CustomerAddressCard(address: customer.formattedAddress)
-                    }
+                    CustomerPropertiesSection(customer: customer, properties: viewModel.properties)
 
                     if canEditTags || canFlagDoNotService {
                         CustomerTagsAndFlagsSection(
@@ -171,8 +171,8 @@ struct CustomerDetailView: View {
 
                     if let role = userRole {
                         CustomerServicePlansSection(
-                            customerId: customerId,
-                            properties: viewModel.properties,
+                            customer: customer,
+                            properties: $viewModel.properties,
                             userRole: role
                         )
                     }
@@ -249,7 +249,8 @@ struct CustomerDetailView: View {
                 NavigationStack {
                     CustomerEditView(
                         customer: customer,
-                        userRole: role
+                        userRole: role,
+                        sites: viewModel.properties
                     ) { update in
                         _ = try await viewModel.saveCustomer(
                             api: env.apiClient,
@@ -372,12 +373,13 @@ struct CustomerContactCard: View {
 }
 
 struct CustomerAddressCard: View {
+    let title: String
     let address: String
 
     var body: some View {
         StormCard {
             VStack(alignment: .leading, spacing: 8) {
-                StormSectionHeader(title: "Address", systemImage: "mappin.and.ellipse")
+                StormSectionHeader(title: title, systemImage: "mappin.and.ellipse")
                 Text(address)
                 if let url = AppleMapsURL.directionsURL(latitude: nil, longitude: nil, address: address) {
                     Link("Open in Maps", destination: url)
@@ -390,6 +392,7 @@ struct CustomerAddressCard: View {
 }
 
 struct CustomerStatsCard: View {
+    let siteCount: Int
     let customer: CustomerDTO
 
     var body: some View {
@@ -397,7 +400,7 @@ struct CustomerStatsCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 StormSectionHeader(title: "Summary", systemImage: "chart.bar.doc.horizontal")
                 HStack(spacing: 16) {
-                    statItem("Properties", customer.propertyCount)
+                    statItem("Properties", siteCount)
                     statItem("Visits", customer.visitCount)
                     statItem("Estimates", customer.estimateCount)
                     statItem("Invoices", customer.invoiceCount)
@@ -804,10 +807,19 @@ struct CustomerEditView: View {
     @State private var isSaving = false
     @State private var error: String?
 
-    init(customer: CustomerDTO, userRole: String, onSave: @escaping (CustomerUpdateBody) async throws -> Void) {
+    // SwiftUI can rebuild a sheet while the editor is open. Keep the snapshot
+    // paired with the form's initial values until the sheet is dismissed.
+    @State private var original: CustomerDTO
+    let addressTitle: String
+
+    init(customer: CustomerDTO, userRole: String, sites: [CustomerPropertyDTO], onSave: @escaping (CustomerUpdateBody) async throws -> Void) {
         self.customer = customer
         self.userRole = userRole
         self.onSave = onSave
+        let primary = sites.primarySite(for: customer)
+        let aligned = primary.map { ServiceAddress($0).matches(ServiceAddress(customer)) } ?? sites.isEmpty
+        addressTitle = aligned ? "Service Address" : "Other saved address"
+        _original = State(initialValue: customer)
         _name = State(initialValue: customer.name)
         _phone = State(initialValue: customer.phone ?? "")
         _email = State(initialValue: customer.email ?? "")
@@ -834,7 +846,7 @@ struct CustomerEditView: View {
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
             }
-            Section("Address") {
+            Section(addressTitle) {
                 TextField("Street", text: $address)
                 TextField("City", text: $city)
                 TextField("State", text: $state)
@@ -891,26 +903,23 @@ struct CustomerEditView: View {
             .filter { !$0.isEmpty }
 
         var update = CustomerUpdateBody()
-        update.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        update.phone = phone.nilIfBlank
-        update.email = email.nilIfBlank
-        update.companyName = companyName.nilIfBlank
-        update.address = address.nilIfBlank
-        update.city = city.nilIfBlank
-        update.state = state.nilIfBlank
-        update.zip = zip.nilIfBlank
-        update.leadSource = leadSource.nilIfBlank
-        if UserRoles.canEditCustomerTags(userRole) {
-            update.tags = tags
-        }
-        if UserRoles.canFlagDoNotService(userRole) {
+        let cleanedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanedName != original.name { update.name = cleanedName }
+        if phone.nilIfBlank != original.phone?.nilIfBlank { update.phone = phone.nilIfBlank }
+        if email.nilIfBlank != original.email?.nilIfBlank { update.email = email.nilIfBlank }
+        if companyName.nilIfBlank != original.companyName?.nilIfBlank { update.companyName = companyName.nilIfBlank }
+        if leadSource.nilIfBlank != original.leadSource?.nilIfBlank { update.leadSource = leadSource.nilIfBlank }
+        if UserRoles.canEditCustomerTags(userRole), tags != (original.tags ?? []) { update.tags = tags }
+        if UserRoles.canFlagDoNotService(userRole), doNotService != (original.doNotService ?? false) {
             update.doNotService = doNotService
         }
-        if UserRoles.canManageCustomerStatus(userRole) {
+        if UserRoles.canManageCustomerStatus(userRole), isArchived != original.isArchived {
             update.status = isArchived ? "ARCHIVED" : "ACTIVE"
         }
 
         do {
+            try ServiceAddress(address: address, city: city, state: state, zip: zip)
+                .apply(to: &update, original: original)
             _ = try await onSave(update)
             dismiss()
         } catch {

@@ -190,7 +190,7 @@ struct NewCustomerView: View {
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
             }
-            Section("Address") {
+            Section("Service Address") {
                 TextField("Street", text: $address)
                 TextField("City", text: $city)
                 TextField("State", text: $state)

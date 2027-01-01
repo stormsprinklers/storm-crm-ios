@@ -73,9 +73,10 @@ struct EnrollMaintenancePlanFromVisitView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    Picker("Property", selection: $propertyId) {
+                    Picker("Service address", selection: $propertyId) {
+                        if properties.count > 1 { Text("Choose an address").tag("") }
                         ForEach(properties) { property in
-                            Text(property.name).tag(property.id)
+                            Text(property.locationLabel).tag(property.id)
                         }
                     }
                 }
@@ -215,10 +216,7 @@ struct EnrollMaintenancePlanFromVisitView: View {
     private func loadTemplates() async {
         isLoading = true
         defer { isLoading = false }
-        propertyId = defaultPropertyId
-            ?? properties.first(where: { $0.isPrimary == true })?.id
-            ?? properties.first?.id
-            ?? ""
+        propertyId = properties.enrollmentSite(preferred: defaultPropertyId)
         do {
             let response: MaintenancePlanTemplatesResponse = try await env.apiClient.get(
                 path: APIPath.maintenancePlanTemplates

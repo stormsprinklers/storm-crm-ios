@@ -43,7 +43,7 @@ struct CustomerVisitCreateSheet: View {
         _startDate = State(initialValue: start)
         _endDate = State(initialValue: start.addingTimeInterval(3600))
 
-        let primary = properties.first(where: { $0.isPrimary == true }) ?? properties.first
+        let primary = properties.primarySite(for: customer)
         _propertyId = State(initialValue: primary?.id ?? "")
     }
 
@@ -60,6 +60,7 @@ struct CustomerVisitCreateSheet: View {
     private var canSave: Bool {
         !title.trimmingCharacters(in: .whitespaces).isEmpty
             && (!serviceAreaId.isEmpty || resolvedZip != nil)
+            && (properties.isEmpty || selectedProperty != nil)
             && !isBlocked
     }
 
@@ -100,10 +101,10 @@ struct CustomerVisitCreateSheet: View {
 
                 if !properties.isEmpty {
                     Section("Property") {
-                        Picker("Property", selection: $propertyId) {
-                            Text("None").tag("")
+                        Picker("Service address", selection: $propertyId) {
+                            Text("Choose an address").tag("")
                             ForEach(properties) { property in
-                                Text(property.name).tag(property.id)
+                                Text(property.locationLabel).tag(property.id)
                             }
                         }
                     }
@@ -216,7 +217,7 @@ struct CustomerEstimateCreateSheet: View {
         self.customer = customer
         self.properties = properties
         self.onCreated = onCreated
-        let primary = properties.first(where: { $0.isPrimary == true }) ?? properties.first
+        let primary = properties.primarySite(for: customer)
         _propertyId = State(initialValue: primary?.id ?? "")
     }
 
@@ -233,11 +234,11 @@ struct CustomerEstimateCreateSheet: View {
                 }
 
                 if !properties.isEmpty {
-                    Section("Property (optional)") {
-                        Picker("Property", selection: $propertyId) {
+                    Section("Service address (optional)") {
+                        Picker("Service address", selection: $propertyId) {
                             Text("None").tag("")
                             ForEach(properties) { property in
-                                Text(property.name).tag(property.id)
+                                Text(property.locationLabel).tag(property.id)
                             }
                         }
                     }

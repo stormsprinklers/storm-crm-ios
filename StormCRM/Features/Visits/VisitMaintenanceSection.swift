@@ -13,6 +13,7 @@ struct VisitMaintenanceSection: View {
     @State private var isLinking = false
     @State private var isLoading = true
     @State private var showEnroll = false
+    @State private var preparing = false
     @State private var detailEnrollmentId: String?
 
     private var canManage: Bool {
@@ -118,6 +119,7 @@ struct VisitMaintenanceSection: View {
                         .font(.caption.weight(.semibold))
                 }
                 .buttonStyle(StormSecondaryButtonStyle())
+                .disabled(preparing)
             }
         }
     }
@@ -283,21 +285,20 @@ struct VisitMaintenanceSection: View {
         }
     }
 
-    private func prepareEnroll() async {
-        guard let customerId = context?.customerId else { return }
-        if properties.isEmpty {
-            do {
-                properties = try await env.apiClient.get(path: APIPath.customerProperties(customerId))
-            } catch {
-                self.error = (error as? APIError)?.message
-                return
-            }
+    @MainActor private func prepareEnroll() async {
+        guard !preparing, let customerId = context?.customerId else { return }
+        let preferred = context?.propertyId
+        preparing = true
+        error = nil
+        defer { preparing = false }
+        do {
+            let sites = try await env.apiClient.enrollmentSites(customerId: customerId, visitPropertyId: preferred)
+            guard customerId == context?.customerId, preferred == context?.propertyId else { return }
+            properties = sites
+            showEnroll = true
+        } catch {
+            self.error = error.localizedDescription
         }
-        if properties.isEmpty {
-            error = "Add a property on the customer profile before enrolling in a plan."
-            return
-        }
-        showEnroll = true
     }
 
     private func linkPlanVisit() async {
