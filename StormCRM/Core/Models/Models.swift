@@ -397,12 +397,11 @@ struct LineItemDTO: Decodable, Identifiable {
         name = try container.decode(String.self, forKey: .name)
         description = try container.decodeIfPresent(String.self, forKey: .description)
         quantity = try container.decodeFlexibleDouble(forKey: .quantity) ?? 0
-        unitPrice = try container.decodeFlexibleDouble(forKey: .unitPrice)
-            ?? (try container.decodeFlexibleDouble(forKey: .price))
-            ?? nested?.unitPrice
-            ?? 0
-        let trimmedUnit = try container.decodeIfPresent(String.self, forKey: .unit)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let directUnitPrice = try container.decodeFlexibleDouble(forKey: .unitPrice)
+        let legacyPrice = try container.decodeFlexibleDouble(forKey: .price)
+        unitPrice = directUnitPrice ?? legacyPrice ?? nested?.unitPrice ?? 0
+        let decodedUnit = try container.decodeIfPresent(String.self, forKey: .unit)
+        let trimmedUnit = decodedUnit?.trimmingCharacters(in: .whitespacesAndNewlines)
         unit = (trimmedUnit?.isEmpty == false ? trimmedUnit : nil)
             ?? nested?.unit
             ?? "each"
