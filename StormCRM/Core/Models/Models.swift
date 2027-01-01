@@ -1149,6 +1149,7 @@ struct CustomerDTO: Decodable, Identifiable {
     let createdAt: String?
     let updatedAt: String?
     let propertyCount: Int?
+    let serviceAddressVersion: Int?
     let visitCount: Int?
     let estimateCount: Int?
     let invoiceCount: Int?
@@ -1168,6 +1169,7 @@ struct CustomerDTO: Decodable, Identifiable {
 }
 
 struct CustomerUpdateBody: Encodable {
+    var expectedAddress: ServiceAddress?
     var name: String?
     var phone: String?
     var email: String?

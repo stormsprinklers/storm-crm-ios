@@ -1,24 +1,35 @@
 import SwiftUI
 
 struct CustomerPropertiesSection: View {
-    let customerId: String
+    let customer: CustomerDTO
     let properties: [CustomerPropertyDTO]
 
     var body: some View {
+        let primary = properties.primarySite(for: customer)
+        let others = properties.filter { $0.id != primary?.id }
+        let saved = ServiceAddress(customer)
         if properties.isEmpty {
-            StormCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    StormSectionHeader(title: "Properties", systemImage: "house")
-                    Text("No properties on file")
-                        .foregroundStyle(.secondary)
-                }
+            if customer.formattedAddress.isEmpty {
+                StormCard { Text("No service address on file").foregroundStyle(.secondary) }
+            } else {
+                CustomerAddressCard(title: saved.hasStreet ? "Service Address" : "Saved address",
+                                    address: customer.formattedAddress)
             }
         } else {
-            ForEach(properties) { property in
-                CustomerPropertyInlineSection(
-                    customerId: customerId,
-                    property: property
-                )
+            if let primary {
+                StormSectionHeader(title: "Service Address", systemImage: "house")
+                CustomerPropertyInlineSection(customerId: customer.id, property: primary)
+                    .id(primary.id)
+            }
+            if !others.isEmpty {
+                StormSectionHeader(title: primary == nil ? "Service Addresses" : "Additional Properties", systemImage: "building.2")
+                ForEach(others) { property in
+                    CustomerPropertyInlineSection(customerId: customer.id, property: property)
+                }
+            }
+            if !customer.formattedAddress.isEmpty,
+               !properties.contains(where: { ServiceAddress($0).matches(saved) }) {
+                CustomerAddressCard(title: "Other saved address", address: customer.formattedAddress)
             }
         }
     }
@@ -34,22 +45,12 @@ struct CustomerPropertyInlineSection: View {
         StormCard {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(property.name)
-                            .font(.headline)
-                        if property.isPrimary == true {
-                            StormBadge(text: "Primary", style: .accent)
-                        }
-                    }
-                    if !property.formattedAddress.isEmpty {
-                        Text(property.formattedAddress)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(property.locationLabel).font(.headline)
                 }
 
                 if !property.formattedAddress.isEmpty {
                     PropertyLocationEmbedsView(addressQuery: property.formattedAddress)
+                        .id(property.formattedAddress)
                 }
 
                 if branding.irrigationEnabled {

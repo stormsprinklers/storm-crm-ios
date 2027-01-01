@@ -22,6 +22,7 @@ struct ScheduleJobCreateSheet: View {
     @State private var propertyId = ""
     @State private var isSearchingCustomers = false
     @State private var isLoadingProperties = false
+    @State private var loadedForCustomer: String?
     @State private var searchTask: Task<Void, Never>?
 
     @State private var isSaving = false
@@ -50,7 +51,7 @@ struct ScheduleJobCreateSheet: View {
     }
 
     private var canSave: Bool {
-        guard selectedCustomer != nil else { return false }
+        guard let selectedCustomer, !isLoadingProperties, loadedForCustomer == selectedCustomer.id else { return false }
         guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
         if showsPropertyPicker {
             return !propertyId.isEmpty
@@ -67,7 +68,7 @@ struct ScheduleJobCreateSheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(selectedCustomer.name)
                                     .font(.body.weight(.semibold))
-                                if !selectedCustomer.formattedAddress.isEmpty {
+                                if properties.isEmpty && !selectedCustomer.formattedAddress.isEmpty {
                                     Text(selectedCustomer.formattedAddress)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -83,14 +84,14 @@ struct ScheduleJobCreateSheet: View {
                         if isLoadingProperties {
                             ProgressView("Loading properties…")
                         } else if showsPropertyPicker {
-                            Picker("Property", selection: $propertyId) {
-                                Text("Select property…").tag("")
+                            Picker("Service address", selection: $propertyId) {
+                                Text("Choose an address").tag("")
                                 ForEach(properties) { property in
                                     Text(propertyPickerLabel(property)).tag(property.id)
                                 }
                             }
                         } else if let only = properties.first {
-                            LabeledContent("Property", value: propertyPickerLabel(only))
+                            LabeledContent("Service address", value: propertyPickerLabel(only))
                                 .foregroundStyle(.secondary)
                         }
                     } else {
@@ -192,6 +193,8 @@ struct ScheduleJobCreateSheet: View {
     }
 
     private func clearCustomerSelection() {
+        loadedForCustomer = nil
+        isLoadingProperties = false
         selectedCustomer = nil
         properties = []
         propertyId = ""
@@ -232,22 +235,22 @@ struct ScheduleJobCreateSheet: View {
     }
 
     private func loadProperties(for customerId: String) async {
+        loadedForCustomer = nil
         isLoadingProperties = true
-        defer { isLoadingProperties = false }
+        defer { if selectedCustomer?.id == customerId { isLoadingProperties = false } }
         do {
             let loaded: [CustomerPropertyDTO] = try await env.apiClient.get(
                 path: APIPath.customerProperties(customerId)
             )
-            properties = loaded
-            if loaded.count == 1 {
-                propertyId = loaded[0].id
-            } else if loaded.count > 1 {
-                let primary = loaded.first(where: { $0.isPrimary == true }) ?? loaded.first
-                propertyId = primary?.id ?? ""
-            } else {
-                propertyId = ""
+            guard let selectedCustomer, selectedCustomer.id == customerId else { return }
+            guard loaded.allSatisfy({ $0.customerId == customerId }) else {
+                throw APIError.badRequest("Refresh the customer and verify the service location.")
             }
+            properties = loaded
+            propertyId = loaded.primarySite(for: selectedCustomer)?.id ?? ""
+            loadedForCustomer = customerId
         } catch {
+            guard selectedCustomer?.id == customerId else { return }
             properties = []
             propertyId = ""
             self.error = (error as? APIError)?.message ?? error.localizedDescription

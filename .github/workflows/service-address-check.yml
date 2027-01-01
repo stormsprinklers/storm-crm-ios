@@ -1,0 +1,30 @@
+name: iOS service address validation
+
+on:
+  push:
+    branches: [codex/linked-service-addresses]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test CRM address requests against synthetic data
+        run: sh NativeTests/run-api-client-checks.sh
+      - name: Generate the project
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+          mkdir -p StormCRM.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+          cp SwiftPM/Package.resolved StormCRM.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+      - name: Compile the app for iPhone Simulator without signing
+        run: |
+          xcodebuild -quiet -project StormCRM.xcodeproj -scheme StormCRM \
+            -destination 'generic/platform=iOS Simulator' -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build

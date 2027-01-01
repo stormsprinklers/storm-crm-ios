@@ -75,6 +75,7 @@ final class MockProtocol: URLProtocol {
         }
         let unchecked = try JSONDecoder().decode(ChecklistItemDTO.self, from: Data(#"{"id":"item","label":"Verify","type":"CHECKBOX","response":{"checked":false},"completedAt":"2026-12-20T00:00:00Z"}"#.utf8))
         precondition(!unchecked.isCompleted)
+        try await checkServiceAddresses(api: api)
         // A completed old-account request must not publish data after logout/switch.
         MockProtocol.handle = { _ in
             api.invalidateInFlightRequests()

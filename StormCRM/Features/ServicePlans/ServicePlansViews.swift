@@ -17,8 +17,10 @@ enum ServicePlanStatusStyle {
 
 struct CustomerServicePlansSection: View {
     @EnvironmentObject private var env: AppEnvironment
-    let customerId: String
-    let properties: [CustomerPropertyDTO]
+    let customer: CustomerDTO
+    @Binding var properties: [CustomerPropertyDTO]
+    private var customerId: String { customer.id }
+    @State private var preparing = false
     let userRole: String
 
     @State private var enrollments: [MaintenanceEnrollmentDTO] = []
@@ -42,7 +44,8 @@ struct CustomerServicePlansSection: View {
                             StormSectionHeader(title: "Service plans", systemImage: "shield.lefthalf.filled")
                             Spacer()
                             if canManage {
-                                Button("Enroll") { showEnroll = true }
+                                Button("Enroll") { Task { await prepareEnroll() } }
+                                    .disabled(preparing)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(StormTheme.coral)
                             }
@@ -108,6 +111,19 @@ struct CustomerServicePlansSection: View {
                 }
                 .task { await load() }
             }
+        }
+    }
+
+    @MainActor private func prepareEnroll() async {
+        guard !preparing else { return }
+        preparing = true
+        error = nil
+        defer { preparing = false }
+        do {
+            properties = try await env.apiClient.enrollmentSites(customerId: customerId, displayed: customer)
+            showEnroll = true
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 
@@ -193,9 +209,10 @@ struct EnrollServicePlanView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    Picker("Property", selection: $propertyId) {
+                    Picker("Service address", selection: $propertyId) {
+                        if properties.count > 1 { Text("Choose an address").tag("") }
                         ForEach(properties) { property in
-                            Text(property.name).tag(property.id)
+                            Text(property.locationLabel).tag(property.id)
                         }
                     }
                 }
@@ -300,10 +317,7 @@ struct EnrollServicePlanView: View {
     private func loadTemplates() async {
         isLoading = true
         defer { isLoading = false }
-        propertyId = defaultPropertyId
-            ?? properties.first(where: { $0.isPrimary == true })?.id
-            ?? properties.first?.id
-            ?? ""
+        propertyId = properties.enrollmentSite(preferred: defaultPropertyId)
         do {
             let response: MaintenancePlanTemplatesResponse = try await env.apiClient.get(
                 path: APIPath.maintenancePlanTemplates
