@@ -94,7 +94,7 @@ struct PriceBookBrowseAddView: View {
                 if tab == .favorites {
                     Section("Favorites") {
                         if favorites.isEmpty {
-                            Text("Star items to add them here.")
+                            Text("No favorites")
                                 .foregroundStyle(.secondary)
                         } else {
                             ForEach(favorites) { item in
@@ -187,11 +187,11 @@ struct PriceBookBrowseAddView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            async let cats: [PriceBookCategoryDTO] = env.apiClient.get(
+            async let cats: [PriceBookCategoryDTO] = env.apiClient.reference(
                 path: APIPath.priceBookCategories,
                 query: [URLQueryItem(name: "type", value: itemType)]
             )
-            async let freq: FrequentItemsResponse = env.apiClient.get(
+            async let freq: FrequentItemsResponse = env.apiClient.reference(
                 path: APIPath.priceBookFrequentItems,
                 query: [
                     URLQueryItem(name: "type", value: itemType),
@@ -215,7 +215,7 @@ struct PriceBookBrowseAddView: View {
         guard !Task.isCancelled else { return }
         guard search.trimmingCharacters(in: .whitespacesAndNewlines) == q else { return }
         do {
-            searchResults = try await env.apiClient.get(
+            searchResults = try await env.apiClient.reference(
                 path: APIPath.priceBookItems,
                 query: [
                     URLQueryItem(name: "q", value: q),
@@ -280,8 +280,8 @@ struct PriceBookCategoryItemsAddView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            async let detail: PriceBookCategoryDetailDTO = env.apiClient.get(path: APIPath.priceBookCategory(category.id))
-            async let list: [PriceBookItemDTO] = env.apiClient.get(
+            async let detail: PriceBookCategoryDetailDTO = env.apiClient.reference(path: APIPath.priceBookCategory(category.id))
+            async let list: [PriceBookItemDTO] = env.apiClient.reference(
                 path: APIPath.priceBookItems,
                 query: [
                     URLQueryItem(name: "categoryId", value: category.id),
@@ -405,7 +405,7 @@ struct CreatePriceBookItemSheet: View {
             }
         }
         .task {
-            categories = (try? await env.apiClient.get(
+            categories = (try? await env.apiClient.reference(
                 path: APIPath.priceBookCategories,
                 query: [URLQueryItem(name: "type", value: itemType)]
             )) ?? []

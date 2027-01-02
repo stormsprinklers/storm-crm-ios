@@ -37,6 +37,12 @@ struct StormAiChatView: View {
     @State private var historyExpanded = false
 
     private let maxPhotos = 4
+    @Environment(\.scenePhase) private var scenePhase
+
+    private func recent(_ iso: String?) -> Bool {
+        guard let iso, let date = APIDateFormatting.parse(iso) else { return false }
+        return date >= Date().addingTimeInterval(-14 * 86400)
+    }
 
     private var voiceActive: Bool {
         switch voiceStatus {
@@ -54,31 +60,36 @@ struct StormAiChatView: View {
         VStack(spacing: 0) {
             if !pastConversations.isEmpty {
                 DisclosureGroup("Past chats", isExpanded: $historyExpanded) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(pastConversations) { thread in
-                            Button {
-                                Task { await openConversation(thread.id) }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(thread.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                                         ? thread.title!
-                                         : "Untitled chat")
-                                        .font(.subheadline)
-                                        .foregroundStyle(thread.id == conversationId ? StormTheme.navy : .primary)
-                                        .lineLimit(1)
-                                    if let updated = thread.updatedAt, !updated.isEmpty {
-                                        Text(updated)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            ForEach(pastConversations) { thread in
+                                Button {
+                                    Task { await openConversation(thread.id) }
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(thread.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                                             ? thread.title!
+                                             : "Untitled chat")
+                                            .font(.subheadline)
+                                            .foregroundStyle(thread.id == conversationId ? StormTheme.navy : .primary)
                                             .lineLimit(1)
+                                        if let updated = thread.updatedAt, !updated.isEmpty {
+                                            Text(APIDateFormatting.displayString(from: updated))
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 4)
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
+                    .frame(maxHeight: 220)
+                    .scrollBounceBehavior(.basedOnSize)
                 }
                 .padding(.horizontal)
                 .padding(.vertical, 8)
@@ -92,11 +103,6 @@ struct StormAiChatView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding(.horizontal)
                     .padding(.top, 8)
-                Text("Live preview — a still is sent when you ask about what you see")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, 6)
             }
 
             ScrollViewReader { proxy in
@@ -106,15 +112,6 @@ struct StormAiChatView: View {
                             ProgressView("Loading…")
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 24)
-                        } else if messages.isEmpty && !isSending && !voiceActive {
-                            Text(
-                                visitId == nil
-                                    ? "Ask about customers, attach a part photo, or use mic/video."
-                                    : "Mic for voice, video to add the camera. A still is sent when you ask about what you see, and saved to this job."
-                            )
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .padding(.top, 8)
                         }
 
                         if visitId != nil {
@@ -293,6 +290,13 @@ struct StormAiChatView: View {
             voiceToolName = nil
             videoModeActive = false
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                pastConversations.removeAll { !recent($0.updatedAt ?? $0.createdAt) }
+                messages.removeAll { !recent($0.createdAt) }
+                Task { await loadHistory() }
+            }
+        }
         .onChange(of: pickerItems) { _, items in
             guard !items.isEmpty else { return }
             Task {
@@ -313,11 +317,7 @@ struct StormAiChatView: View {
             Text(voiceStatusLabel)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(StormTheme.navy)
-            if voiceActivity.isEmpty {
-                Text("Live steps will appear here while voice is active.")
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            } else if let latest = voiceActivity.last {
+            if let latest = voiceActivity.last {
                 Text(latest.message)
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundStyle(activityColor(latest.level))
@@ -347,9 +347,7 @@ struct StormAiChatView: View {
         case .tool: return "Looking up \(voiceToolName ?? "CRM data")…"
         case .speaking: return "\(branding.aiName) speaking…"
         case .listening:
-            return videoModeActive
-                ? "Listening — point the camera and ask about what you see"
-                : "Listening — speak anytime"
+            return "Listening…"
         case .error: return "Voice error"
         default: return "Voice…"
         }
@@ -506,7 +504,7 @@ struct StormAiChatView: View {
             let list: StormAiConversationListResponse = try await env.apiClient.get(
                 path: APIPath.stormAiConversations
             )
-            pastConversations = list.conversations
+            pastConversations = list.conversations.filter { recent($0.updatedAt ?? $0.createdAt) }
         } catch {
             // History is optional — a new thread still works.
         }
@@ -528,7 +526,7 @@ struct StormAiChatView: View {
                 path: APIPath.stormAiConversation(id)
             )
             conversationId = detail.conversation.id
-            messages = detail.conversation.messages
+            messages = detail.conversation.messages.filter { recent($0.createdAt) }
             draft = ""
             pendingPhotos = []
         } catch {
@@ -770,7 +768,7 @@ struct StormAiChatView: View {
                 body: body,
                 timeoutInterval: photos.isEmpty ? 60 : 120
             )
-            messages = result.messages
+            messages = result.messages.filter { recent($0.createdAt) }
             warning = result.warning
             await loadHistory()
         } catch {

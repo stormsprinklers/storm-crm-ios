@@ -63,11 +63,6 @@ struct IrrigationAerialCropView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(isBusy)
                 }
-                ToolbarItem(placement: .principal) {
-                    Text("Drag to select the area")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     if startNorm != nil {
                         Button("Clear") {

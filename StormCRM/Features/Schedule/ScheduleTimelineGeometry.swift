@@ -31,3 +31,15 @@ extension ScheduleTimelineGeometry {
         return result
     }
 }
+
+enum AppointmentTime {
+    static func defaultEnd(_ start: Date) -> Date {
+        start.addingTimeInterval(3 * 3600)
+    }
+
+    static func onDay(_ day: Date, time: Date, calendar: Calendar = .current) -> Date {
+        let components = calendar.dateComponents([.hour, .minute], from: time)
+        return calendar.date(bySettingHour: components.hour ?? 0, minute: components.minute ?? 0,
+                             second: 0, of: day) ?? day
+    }
+}

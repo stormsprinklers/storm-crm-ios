@@ -109,6 +109,7 @@ struct InboxHubView: View {
 }
 
 struct InboxListView: View {
+    @ObservedObject private var network = NetworkReachability.shared
     @EnvironmentObject private var env: AppEnvironment
     let scope: InboxScope
     var useFieldSmsWindow: Bool = false
@@ -142,9 +143,10 @@ struct InboxListView: View {
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("stormcrm.inboxReadUpdated"))) { _ in
             Task { await viewModel.load(api: env.apiClient, scope: scope, useFieldSmsWindow: useFieldSmsWindow, folder: folder) }
         }
-        .task(id: "\(scope.rawValue)-\(useFieldSmsWindow)-\(folder.rawValue)") {
+        .task(id: "\(network.isOnline)-\(scope.rawValue)-\(useFieldSmsWindow)-\(folder.rawValue)") {
             repeat {
                 await viewModel.load(api: env.apiClient, scope: scope, useFieldSmsWindow: useFieldSmsWindow, folder: folder)
+                guard network.isOnline else { break }
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
             } while !Task.isCancelled
         }
@@ -203,6 +205,7 @@ struct InboxConversationRow: View {
 }
 
 struct SmsConversationView: View {
+    @ObservedObject private var network = NetworkReachability.shared
     @EnvironmentObject private var env: AppEnvironment
     let conversationId: String
     let scope: InboxScope
@@ -279,22 +282,16 @@ struct SmsConversationView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            messageComposer
+            messageComposer.disabled(!network.isOnline)
         }
         .navigationTitle(viewModel.conversation?.displayTitle ?? "Messages")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if scope == .customers, let id = viewModel.conversation?.customer?.id {
-                    NavigationLink {
-                        CustomerCallHistory(customerId: id)
-                    } label: {
-                        Label("Calls and transcripts", systemImage: "waveform")
-                    }
-                }
                 if let phone = callPhone {
                     Button {
                         Task {
+                            audio.stop()
                             await env.voice.call(
                                 phone: phone,
                                 customerId: viewModel.conversation?.customer?.id
@@ -304,12 +301,14 @@ struct SmsConversationView: View {
                         Image(systemName: "phone.fill")
                     }
                     .accessibilityLabel("Call")
-                    .disabled(!env.offlineSync.isOnline)
+                    .disabled(!network.isOnline)
                 }
             }
         }
-        .task {
+        .task(id: network.isOnline) {
+            viewModel.stopPolling()
             await viewModel.load(api: env.apiClient, conversationId: conversationId)
+            guard network.isOnline, !Task.isCancelled else { return }
             viewModel.startPolling(api: env.apiClient, conversationId: conversationId)
         }
         .onDisappear { viewModel.stopPolling(); audio.stop() }
@@ -769,14 +768,17 @@ private struct CallRow: View {
             Text(APIDateFormatting.displayString(from: call.startedAt) + " · " + call.status)
                 .font(.caption).foregroundStyle(.secondary)
             if call.hasRecording {
-                Button {
-                    if audio.selected == call.id { audio.stop() } else { audio.play(call, api: env.apiClient) }
-                } label: {
-                    if audio.pending == call.id { ProgressView() }
-                    else if audio.selected == call.id { Label("Stop recording", systemImage: "stop.fill") }
-                    else { Label("Play recording", systemImage: "play.fill") }
+                if audio.selected == call.id, audio.pending == nil {
+                    RecordingControls(audio: audio, clock: audio.clock)
+                } else {
+                    Button {
+                        if audio.pending == call.id { audio.stop() } else { audio.play(call, api: env.apiClient) }
+                    } label: {
+                        if audio.pending == call.id { ProgressView().accessibilityLabel("Cancel download") }
+                        else { Label("Play recording", systemImage: "play.fill") }
+                    }
+                    .buttonStyle(.borderless)
                 }
-                .buttonStyle(.borderless)
             }
             if let (id, message) = audio.error, id == call.id { Text(message).foregroundStyle(.red) }
             if let transcript = call.transcript, !transcript.isEmpty {
@@ -788,12 +790,44 @@ private struct CallRow: View {
     }
 }
 
+private struct RecordingControls: View {
+    @ObservedObject var audio: RecordingPlayback
+    @ObservedObject var clock: RecordingClock
+    @State private var scrub: Double?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: audio.toggle) {
+                Image(systemName: audio.playing ? "pause.fill" : "play.fill")
+                    .frame(width: 32, height: 44)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(audio.playing ? "Pause recording" : "Play recording")
+            Slider(value: Binding(get: { scrub ?? audio.position }, set: { value in
+                if scrub == nil { audio.seek(value) } else { scrub = value }
+            }), in: 0...max(0.01, audio.duration), onEditingChanged: { editing in
+                if editing { scrub = audio.position }
+                else if let target = scrub { audio.seek(target); scrub = nil }
+            })
+            .accessibilityLabel("Recording position")
+            .accessibilityValue(RecordingTime.format(scrub ?? audio.position))
+            Text("−" + RecordingTime.format(audio.duration - (scrub ?? audio.position)))
+                .font(.caption.monospacedDigit()).fixedSize()
+                .accessibilityLabel(RecordingTime.format(audio.duration - (scrub ?? audio.position)) + " remaining")
+        }
+    }
+}
+
 @MainActor
 private final class RecordingPlayback: ObservableObject {
     @Published var error: (String, String)?
     private var player: AVAudioPlayer?
     @Published private(set) var selected: String?
     @Published private(set) var pending: String?
+    @Published private(set) var playing = false
+    let clock = RecordingClock()
+    var position: Double { clock.position }
+    var duration: Double { player?.duration ?? 0 }
     private var playback: Task<Void, Never>?
 
     func stop() {
@@ -802,6 +836,27 @@ private final class RecordingPlayback: ObservableObject {
         player = nil
         pending = nil
         selected = nil
+        playing = false
+        clock.position = 0
+    }
+
+    func seek(_ value: Double) {
+        guard let player else { return }
+        let target = min(duration, max(0, value))
+        if target == duration { player.pause(); playing = false }
+        player.currentTime = target
+        clock.position = target
+    }
+
+    func toggle() {
+        guard let player else { return }
+        if playing {
+            player.pause()
+            playing = false
+        } else {
+            if position >= duration { seek(0) }
+            playing = player.play()
+        }
     }
 
     func play(_ call: CustomerCall, api: APIClient) {
@@ -809,20 +864,34 @@ private final class RecordingPlayback: ObservableObject {
         error = nil
         selected = call.id
         pending = call.id
-        playback = Task {
+        playback = Task { [weak self] in
             do {
                 let data = try await api.getData(path: "/api/voice/calls/history/\(call.id)/recording")
                 try Task.checkCancellation()
                 let audio = try AVAudioPlayer(data: data)
-                guard audio.play() else { throw APIError.server("Playback unavailable") }
-                player = audio
-                pending = nil
-                while audio.isPlaying { try await Task.sleep(for: .milliseconds(300)) }
+                guard self != nil, audio.duration > 0, audio.play() else { throw APIError.server("Playback unavailable") }
+                self?.player = audio
+                self?.playing = true
+                self?.pending = nil
+                while self != nil {
+                    try await Task.sleep(for: .milliseconds(200))
+                    guard self?.playing == true else { continue }
+                    if audio.isPlaying { self?.clock.position = audio.currentTime }
+                    else {
+                        self?.playing = false
+                        self?.clock.position = audio.currentTime > 0 ? audio.currentTime : audio.duration
+                    }
+                }
             } catch {
                 guard !Task.isCancelled else { return }
-                self.error = (call.id, "Could not play recording. " + error.localizedDescription)
+                self?.stop()
+                self?.error = (call.id, "Could not play recording. " + error.localizedDescription)
             }
-            if !Task.isCancelled { stop() }
         }
     }
+}
+
+// Progress ticks only invalidate the active row's controls.
+@MainActor private final class RecordingClock: ObservableObject {
+    @Published var position: Double = 0
 }

@@ -13,6 +13,7 @@ struct LineItemsSummarySection: View {
     var canEdit: Bool = true
     var onUpdated: () async -> Void
 
+    @State private var plan: EstimatePlanLine?
     @State private var showBuilder = false
 
     private var serviceItems: [LineItemDTO] {
@@ -67,8 +68,8 @@ struct LineItemsSummarySection: View {
                     }
                 }
 
-                if items.isEmpty && !hasActiveDiscounts {
-                    Text(canEdit ? "Tap the pencil to add services, materials, and discounts." : "No line items.")
+                if items.isEmpty && !hasActiveDiscounts && plan == nil {
+                    Text("No line items")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {
@@ -78,6 +79,7 @@ struct LineItemsSummarySection: View {
                     ForEach(materialItems) { item in
                         summaryRow(item)
                     }
+                    if let plan { EstimatePlanItemRow(plan: plan) }
                     if hasActiveDiscounts {
                         ForEach(discounts) { discount in
                             HStack {
@@ -112,13 +114,19 @@ struct LineItemsSummarySection: View {
                         .foregroundStyle(.secondary)
                     }
                     HStack {
-                        Text("Total").font(.subheadline.weight(.semibold))
+                        Text(plan == nil ? "Total" : "One-time total").font(.subheadline.weight(.semibold))
                         Spacer()
                         Text(displayGrandTotal, format: .currency(code: "USD"))
                             .font(.subheadline.weight(.semibold))
                     }
+                    if let plan { EstimatePlanTotal(plan: plan) }
                 }
             }
+        }
+        .task(id: "\(owner.reloadPath)-\(showBuilder)") {
+            guard !showBuilder, case .estimate(let id, _) = owner else { return }
+            let saved = try? await EstimatePlanLine.load(id: id, env: env)
+            if !Task.isCancelled { plan = saved }
         }
         .sheet(isPresented: $showBuilder) {
             NavigationStack {

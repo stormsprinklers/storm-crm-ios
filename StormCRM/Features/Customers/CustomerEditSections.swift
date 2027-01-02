@@ -26,9 +26,6 @@ struct CustomerTagsAndFlagsSection: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Do not service")
                                     .font(.subheadline.weight(.medium))
-                                Text("Blocks new appointment booking for this customer.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
                             }
                         }
                         .disabled(isSavingFlag)

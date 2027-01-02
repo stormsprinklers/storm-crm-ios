@@ -44,7 +44,8 @@ struct MaintenancePlanTemplateDTO: Decodable, Identifiable {
     let extraZonePrice: Double
     let durationYears: Int
     func annual(_ zones: Int) -> Double {
-        basePrice + Double(max(0,zones-includedZones)) * extraZonePrice
+        EstimateRecommendation.annual(base: basePrice, included: includedZones,
+                                      extra: extraZonePrice, zones: zones)
     }
     func payment(_ annual: Double, _ frequency: String) -> String {
         let divisor: Double = frequency == "MONTHLY" ? 12 : (frequency == "QUARTERLY" ? 4 : 1)
@@ -117,6 +118,25 @@ struct MaintenanceEnrollmentDTO: Decodable, Identifiable {
     let autoRenew: Bool
     let paymentAmount: Double?
     let agreementSignedAt: String?
+    let fieldRevision: String?
+    let fieldCheckout: Bool?
+    let fieldSigned: Bool?
+    let terms: String?
+    let durationYears: Int?
+    let zoneCount: Int?
+    let addonNames: [String]?
+    let cancellationNoticeDays: Int?
+    let cancellationFeeType: String?
+    let cancellationFeeAmount: Double?
+
+    var cancellationPolicy: String? {
+        switch cancellationFeeType {
+        case "FIXED": return ServicePlanFormatting.currency(cancellationFeeAmount ?? 0)
+        case "PERCENT": return String(format: "%g%%", cancellationFeeAmount ?? 0)
+        case "REMAINDER_OF_YEAR": return "Unpaid balance for this plan year"
+        default: return nil
+        }
+    }
     let acceptedAt: String?
     let customer: MaintenanceEnrollmentCustomerDTO
     let property: MaintenanceEnrollmentPropertyDTO
@@ -243,5 +263,22 @@ struct CreateMaintenanceEnrollmentBody: Encodable {
         self.selectedAddonIds = selectedAddonIds
         self.mobileReturn = mobileReturn
         self.platform = platform
+    }
+}
+
+struct PlanCheckoutLink: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+struct PlanCheckoutResult: Decodable {
+    let active: Bool
+    let url: String?
+
+    var checkoutURL: URL? {
+        guard let url, let target = URL(string: url), target.scheme == "https",
+              target.host == "checkout.stripe.com", target.user == nil, target.password == nil,
+              target.port == nil else { return nil }
+        return target
     }
 }

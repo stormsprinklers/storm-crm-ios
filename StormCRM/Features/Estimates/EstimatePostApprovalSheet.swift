@@ -148,9 +148,6 @@ struct EstimatePostApprovalSheet: View {
 
     private var scheduleStep: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Choose a day and time for this work.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
 
             DatePicker("Start", selection: $startDate)
             DatePicker("End", selection: $endDate)

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct VisitMaintenanceSection: View {
     @EnvironmentObject private var env: AppEnvironment
+    @ObservedObject private var network = NetworkReachability.shared
     let visitId: String
     let userRole: String?
     var onUpdated: () async -> Void
@@ -17,7 +18,7 @@ struct VisitMaintenanceSection: View {
 
     private var canManage: Bool {
         guard let role = userRole else { return false }
-        return UserRoles.canManageEnrollments(role)
+        return network.isOnline && UserRoles.canManageEnrollments(role)
     }
 
     private var canView: Bool {
@@ -38,42 +39,52 @@ struct VisitMaintenanceSection: View {
 
                         if isLoading && context == nil {
                             ProgressView()
-                        } else if context?.customerId == nil {
-                            Text("Assign a customer to this visit to view or sell maintenance plans.")
+                        } else if context != nil && context?.customerId == nil {
+                            Text("No customer assigned")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else if let context {
                             content(for: context)
                         }
 
-                        if let error {
+                        if let error, network.isOnline {
                             Text(error).font(.caption).foregroundStyle(.red)
                         }
                     }
                 }
-                .task { await load() }
+                .task(id: network.isOnline) { await load() }
                 .sheet(isPresented: $showEnroll) {
                     if let customerId = context?.customerId {
                         NavigationStack {
-                            EnrollMaintenancePlanFromVisitView(
-                                visitId: visitId,
-                                customerId: customerId,
-                                properties: properties,
-                                defaultPropertyId: context?.propertyId,
-                                onChargeOnVisit: {
-                                    showEnroll = false
-                                    await load()
-                                    await onUpdated()
-                                },
-                                onEnrolled: { enrollmentId in
-                                    showEnroll = false
-                                    detailEnrollmentId = enrollmentId
+                            if userRole == "TECH" {
+                                EnrollServicePlanView(customerId: customerId, properties: properties,
+                                                      defaultPropertyId: context?.propertyId) { _ in
                                     Task {
                                         await load()
                                         await onUpdated()
                                     }
                                 }
-                            )
+                            } else {
+                                EnrollMaintenancePlanFromVisitView(
+                                    visitId: visitId,
+                                    customerId: customerId,
+                                    properties: properties,
+                                    defaultPropertyId: context?.propertyId,
+                                    onChargeOnVisit: {
+                                        showEnroll = false
+                                        await load()
+                                        await onUpdated()
+                                    },
+                                    onEnrolled: { enrollmentId in
+                                        showEnroll = false
+                                        detailEnrollmentId = enrollmentId
+                                        Task {
+                                            await load()
+                                            await onUpdated()
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -110,7 +121,7 @@ struct VisitMaintenanceSection: View {
         HStack(alignment: .top) {
             StormSectionHeader(title: "Maintenance plan", systemImage: "shield.lefthalf.filled")
             Spacer(minLength: 8)
-            if canManage, context?.customerId != nil, context?.linked == nil, !hasActiveEnrollment {
+            if let userRole, network.isOnline, UserRoles.canStartEnrollment(userRole), context?.customerId != nil, context?.linked == nil, !hasActiveEnrollment {
                 Button {
                     Task { await prepareEnroll() }
                 } label: {
@@ -225,9 +236,6 @@ struct VisitMaintenanceSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Assign plan visit to this job")
                 .font(.caption.weight(.semibold))
-            Text("Link an included visit from their active plan. Plan discounts apply automatically.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
             Picker("Plan visit", selection: $selectedPlanVisitId) {
                 ForEach(assignable) { planVisit in
                     Text("\(planVisit.visitTitle) · \(ServicePlanFormatting.monthYear(planVisit.dueMonth, planVisit.dueYear))")
@@ -270,11 +278,11 @@ struct VisitMaintenanceSection: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            context = try await env.apiClient.get(path: APIPath.visitMaintenancePlan(visitId))
+            context = try await env.apiClient.reference(path: APIPath.visitMaintenancePlan(visitId))
             if selectedPlanVisitId.isEmpty {
                 selectedPlanVisitId = context?.assignablePlanVisits?.first?.id ?? ""
             }
-            if let customerId = context?.customerId, properties.isEmpty {
+            if network.isOnline, let customerId = context?.customerId, properties.isEmpty {
                 properties = try await env.apiClient.get(path: APIPath.customerProperties(customerId))
             }
             error = nil

@@ -121,7 +121,7 @@ private struct ChecklistItemRow: View {
                     }))
                 }
             case "MEDIA":
-                if attachments.isEmpty { Text("Add photos to the visit, then reopen this checklist.").font(.caption).foregroundStyle(.secondary) }
+                if attachments.isEmpty { Text("No photos").font(.caption).foregroundStyle(.secondary) }
                 ForEach(attachments) { attachment in
                     Toggle(attachment.fileName, isOn: Binding(get: {
                         guard case .array(let ids) = item.response?["attachmentIds"] else { return false }

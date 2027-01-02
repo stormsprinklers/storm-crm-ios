@@ -110,7 +110,6 @@ struct CustomerAttachmentsSection: View {
                 capturedDraft = nil
             }
         } message: {
-            Text("Optionally add arrows, circles, or labels before uploading.")
         }
         .fullScreenCover(isPresented: $showAnnotation) {
             if let draft = capturedDraft {

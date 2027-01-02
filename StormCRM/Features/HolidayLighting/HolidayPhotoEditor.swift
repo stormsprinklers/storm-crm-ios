@@ -59,7 +59,6 @@ struct HLPhotoEditor: View {
                         Button("Clear") { showClear = true }.disabled(model.active.markup.isEmpty)
                     }
                     if model.active.markup.isEmpty {
-                        Text("Paint the areas you want lit before generating.").font(.caption).foregroundStyle(.secondary)
                     }
                     Text("Preview instructions").font(.headline)
                     TextField("Colors, areas to light, and areas to leave unlit",text:Binding(get:{model.active.previewPrompt},set:{value in model.edit(invalidatePreview:false) { $0.previewPrompt = value }}),axis:.vertical)
@@ -67,7 +66,7 @@ struct HLPhotoEditor: View {
                     Button { Task { await model.generatePreview(api:env.apiClient) } } label: { Label("Generate lighting preview",systemImage:"sparkles") }
                         .buttonStyle(.borderedProminent).disabled(model.generating || model.photoUnsaved || model.active.markup.isEmpty)
                 } else {
-                    ContentUnavailableView("Choose a property photo",systemImage:"photo",description:Text("Take a picture, choose from your library, or load Street View."))
+                    ContentUnavailableView("Choose a property photo",systemImage:"photo")
                 }
                 if let preview = model.active.previewURL {
                     Text("\(model.active.label) preview").font(.headline)

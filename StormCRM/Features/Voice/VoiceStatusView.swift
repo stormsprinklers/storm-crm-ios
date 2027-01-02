@@ -36,8 +36,6 @@ private struct VoiceConnectionDetails: View {
                 Button("Open microphone settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
-            } footer: {
-                Text("Calls require internet access and microphone permission. Incoming calls also require your company's phone routing to ring your app.")
             }
         }
         .navigationTitle("Phone connection")

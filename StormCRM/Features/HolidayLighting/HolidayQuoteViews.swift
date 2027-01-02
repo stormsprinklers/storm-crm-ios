@@ -200,9 +200,6 @@ struct HolidayQuoteEditor: View {
                 if detail.discountTotal > 0 { LabeledContent("Discount", value: detail.discountTotal.formatted(.currency(code: "USD"))) }
                 if model.active.selections.style != "permanent" {
                     LabeledContent("Cancellation fee", value: pricing.cancellationFee.formatted(.currency(code: "USD")))
-                    Text("Backend material cost only; no markup.").font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text("Permanent installed price. Backend material cost is internal only.").font(.caption).foregroundStyle(.secondary)
                 }
             }
         } header: { stepHeader("Price and line items", id: "price") }

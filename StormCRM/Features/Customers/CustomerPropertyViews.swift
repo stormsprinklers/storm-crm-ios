@@ -113,15 +113,6 @@ struct PropertyLocationEmbedsView: View {
                     }
                 }
 
-                if embeds?.configured == false {
-                    Text("Set GOOGLE_MAPS_API_KEY on the CRM server to show street view and map embeds.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if streetViewImageURL == nil, placeMapImageURL == nil {
-                    Text("Map preview is not available for this address.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
 
                 if let formatted = embeds?.formattedAddress, !formatted.isEmpty {
                     Text(formatted)

@@ -34,7 +34,7 @@ struct EstimateLineItemsEditSection: View {
                 }
 
                 if items.isEmpty {
-                    Text("Add items from the price book or create a custom line item.")
+                    Text("No line items")
                         .foregroundStyle(.secondary)
                 } else if canEdit {
                     ForEach(items) { item in

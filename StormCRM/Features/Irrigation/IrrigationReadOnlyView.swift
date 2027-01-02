@@ -34,9 +34,6 @@ struct PropertyIrrigationInlineSection: View {
                     allowsZoom: true
                 )
 
-                Text("Pinch to zoom the map. Double-tap to reset.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
 
                 if !zones.isEmpty {
                     IrrigationZoneLegend(zones: zones)
@@ -215,14 +212,11 @@ struct VisitPropertyIrrigationPreview: View {
                 if !zones.isEmpty {
                     IrrigationZoneLegend(zones: zones)
                 } else {
-                    Text("No zone boundaries drawn yet. Tap the pencil to add or update this map.")
+                    Text("No zone boundaries")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
-                Text("Pinch to zoom the map. Double-tap to reset. Pencil opens the editor.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
             }
         }
         .task(id: property.id) { await load() }

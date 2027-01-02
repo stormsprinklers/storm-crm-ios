@@ -38,7 +38,7 @@ struct VisitAttachmentsSection: View {
                         Text(
                             env.offlineSync.isOnline
                                 ? "\(pendingUploadCount) photo(s) uploading…"
-                                : "\(pendingUploadCount) photo(s) saved on this device — will upload when online"
+                                : "\(pendingUploadCount) photo(s) queued"
                         )
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -114,7 +114,6 @@ struct VisitAttachmentsSection: View {
                 capturedDraft = nil
             }
         } message: {
-            Text("Optionally add arrows, circles, or labels before uploading.")
         }
         .fullScreenCover(isPresented: $showAnnotation) {
             if let draft = capturedDraft {

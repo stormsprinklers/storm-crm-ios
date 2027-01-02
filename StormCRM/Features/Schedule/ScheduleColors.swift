@@ -44,3 +44,15 @@ enum ScheduleColors {
         accentColor(for: job, mode: mode).opacity(0.12)
     }
 }
+
+extension ScheduleColors {
+    static func headerText(on color: Color) -> Color {
+        let rgb = color.resolve(in: EnvironmentValues())
+        func linear(_ channel: Float) -> Double {
+            let c = Double(channel)
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(rgb.red) + 0.7152 * linear(rgb.green) + 0.0722 * linear(rgb.blue)
+        return luminance > 0.179 ? .black : .white
+    }
+}

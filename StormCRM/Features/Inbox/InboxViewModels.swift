@@ -61,7 +61,10 @@ final class InboxListViewModel: ObservableObject {
                 query = [URLQueryItem(name: "scope", value: scope.apiScope)]
                 if scope == .customers { query.append(URLQueryItem(name: "folder", value: folder.rawValue)) }
             }
-            let response: ConversationsListResponse = try await api.get(path: path, query: query)
+            let response: ConversationsListResponse = try await api.reference(path: path, query: query)
+            if conversations.first?.lastMessageAt != response.conversations.first?.lastMessageAt {
+                Task { await ReferenceSync.shared.syncInbox(api) }
+            }
             conversations = response.conversations
         } catch {
             if !Task.isCancelled { conversations = [] }
@@ -102,7 +105,7 @@ final class SmsConversationViewModel: ObservableObject {
     func load(api: APIClient, conversationId: String, silent: Bool = false) async {
         if !silent { error = nil }
         do {
-            let response: MessagesResponse = try await api.get(path: APIPath.smsMessages(conversationId))
+            let response: MessagesResponse = try await api.reference(path: APIPath.smsMessages(conversationId))
             guard !Task.isCancelled else { return }
             conversation = response.conversation
             if !silent { NotificationCenter.default.post(name: Notification.Name("stormcrm.inboxReadUpdated"), object: nil) }
@@ -111,6 +114,7 @@ final class SmsConversationViewModel: ObservableObject {
             let next = response.messages
             if messages.map(\.scrollFingerprint) != next.map(\.scrollFingerprint) {
                 messages = next
+                Task { await ReferenceSync.shared.syncInbox(api) }
             }
         } catch {
             guard !Task.isCancelled else { return }

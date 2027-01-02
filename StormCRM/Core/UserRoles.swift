@@ -10,11 +10,15 @@ enum UserRoles {
     }
 
     static func canViewMaintenancePlans(_ role: String) -> Bool {
-        role == "CSR" || role == "MANAGER" || role == "ADMIN" || role == "TECH" || role == "INSTALLER" || role == "SALES"
+        ["CSR", "MANAGER", "ADMIN", "SALES", "MARKETER", "TECH"].contains(role)
+    }
+
+    static func canStartEnrollment(_ role: String) -> Bool {
+        role == "TECH" || canManageEnrollments(role)
     }
 
     static func canManageEnrollments(_ role: String) -> Bool {
-        role == "CSR" || role == "MANAGER" || role == "ADMIN" || role == "TECH" || role == "SALES"
+        ["CSR", "MANAGER", "ADMIN", "SALES"].contains(role)
     }
 
     static func canEditVisitOfficeFields(_ role: String) -> Bool {

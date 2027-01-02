@@ -27,8 +27,10 @@ struct CustomerServicePlansSection: View {
     @State private var showEnroll = false
     @State private var detailEnrollmentId: String?
 
-    private var canManage: Bool { UserRoles.canManageEnrollments(userRole) }
-    private var canView: Bool { UserRoles.canViewMaintenancePlans(userRole) }
+    @ObservedObject private var network = NetworkReachability.shared
+    private var canEnroll: Bool { network.isOnline && UserRoles.canStartEnrollment(userRole) }
+    @EnvironmentObject private var branding: CompanyBranding
+    private var canView: Bool { branding.maintenancePlansEnabled && UserRoles.canViewMaintenancePlans(userRole) }
     private var activePlans: [MaintenanceEnrollmentDTO] {
         enrollments.filter(\.isActivePlan)
     }
@@ -41,14 +43,14 @@ struct CustomerServicePlansSection: View {
                         HStack {
                             StormSectionHeader(title: "Service plans", systemImage: "shield.lefthalf.filled")
                             Spacer()
-                            if canManage {
+                            if canEnroll {
                                 Button("Enroll") { showEnroll = true }
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(StormTheme.coral)
                             }
                         }
 
-                        if activePlans.isEmpty && enrollments.filter({ $0.canAccept }).isEmpty {
+                        if !isLoading, error == nil, activePlans.isEmpty && enrollments.filter({ $0.canAccept }).isEmpty {
                             Text("Not on a service plan")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
@@ -81,8 +83,10 @@ struct CustomerServicePlansSection: View {
                             customerId: customerId,
                             properties: properties
                         ) { enrollmentId in
-                            showEnroll = false
-                            detailEnrollmentId = enrollmentId
+                            if userRole != "TECH" {
+                                showEnroll = false
+                                detailEnrollmentId = enrollmentId
+                            }
                             Task { await load() }
                         }
                     }
@@ -116,7 +120,7 @@ struct CustomerServicePlansSection: View {
         error = nil
         defer { isLoading = false }
         do {
-            let response: MaintenanceEnrollmentsListResponse = try await env.apiClient.get(
+            let response: MaintenanceEnrollmentsListResponse = try await env.apiClient.reference(
                 path: APIPath.maintenancePlanEnrollments,
                 query: [URLQueryItem(name: "customerId", value: customerId)]
             )
@@ -143,7 +147,7 @@ struct EnrollmentRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if enrollment.canAccept {
-                    Text("Pending activation — tap to review")
+                    Text("Pending activation")
                         .font(.caption2)
                         .foregroundStyle(StormTheme.coral)
                 }
@@ -167,6 +171,8 @@ struct EnrollServicePlanView: View {
     let properties: [CustomerPropertyDTO]
     var defaultPropertyId: String?
     let onEnrolled: (String) -> Void
+    @State private var reviewID: String?
+    private var fieldSale: Bool { env.auth.user?.role == "TECH" }
 
     @State private var templates: [MaintenancePlanTemplateDTO] = []
     @State private var propertyId = ""
@@ -189,7 +195,7 @@ struct EnrollServicePlanView: View {
         Form {
             Section("Property") {
                 if properties.isEmpty {
-                    Text("This customer has no properties. Add a property on the web CRM first.")
+                    Text("No properties")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -203,7 +209,7 @@ struct EnrollServicePlanView: View {
 
             Section("Plan") {
                 if templates.isEmpty && !isLoading {
-                    Text("No active service plan templates. Create plans in CRM → Maintenance Plans.")
+                    Text("No active plans")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -239,8 +245,12 @@ struct EnrollServicePlanView: View {
                             Text(ServicePlanFormatting.billingFrequencyLabel(freq) + " · " + plan.payment(annual, freq)).tag(freq)
                         }
                     }
-                    DatePicker("Start date", selection: $startDate, displayedComponents: .date)
-                    Toggle("Auto-renew", isOn: $autoRenew)
+                    if fieldSale {
+                        LabeledContent("Starts", value: "On payment")
+                    } else {
+                        DatePicker("Start date", selection: $startDate, displayedComponents: .date)
+                        Toggle("Auto-renew", isOn: $autoRenew)
+                    }
                 }
 
                 if let addons = selectedTemplate?.activeAddons, !addons.isEmpty {
@@ -283,9 +293,15 @@ struct EnrollServicePlanView: View {
                 Button("Cancel") { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Create") { Task { await submit() } }
+                Button(fieldSale ? "Review" : "Create") { Task { await submit() } }
                     .disabled(isSaving || propertyId.isEmpty || templateId.isEmpty || properties.isEmpty)
             }
+        }
+        .navigationDestination(item: $reviewID) { id in
+            ServicePlanEnrollmentDetailView(enrollmentId: id, userRole: "TECH", onUpdated: { onEnrolled(id) })
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
         }
         .task { await loadTemplates() }
         .onChange(of: templateId) { _, newValue in
@@ -305,7 +321,7 @@ struct EnrollServicePlanView: View {
             ?? properties.first?.id
             ?? ""
         do {
-            let response: MaintenancePlanTemplatesResponse = try await env.apiClient.get(
+            let response: MaintenancePlanTemplatesResponse = try await env.apiClient.reference(
                 path: APIPath.maintenancePlanTemplates
             )
             templates = response.templates.filter(\.active)
@@ -338,7 +354,7 @@ struct EnrollServicePlanView: View {
                 body: body
             )
             onEnrolled(enrollment.id)
-            dismiss()
+            if fieldSale { reviewID = enrollment.id } else { dismiss() }
         } catch let apiError as APIError {
             if case .cardRequired(let message, let setupUrl) = apiError {
                 error = message
@@ -367,8 +383,10 @@ struct ServicePlanEnrollmentDetailView: View {
     @State private var signer = ""
     @State private var consent = false
     @State private var isActivating = false
+    @State private var checkout: PlanCheckoutLink?
 
-    private var canManage: Bool { UserRoles.canManageEnrollments(userRole) }
+    @ObservedObject private var network = NetworkReachability.shared
+    private var canManage: Bool { network.isOnline && UserRoles.canManageEnrollments(userRole) }
 
     var body: some View {
         ScrollView {
@@ -394,11 +412,13 @@ struct ServicePlanEnrollmentDetailView: View {
                             LabeledContent("Billing") {
                                 Text(ServicePlanFormatting.billingFrequencyLabel(enrollment.billingFrequency))
                             }
-                            LabeledContent("Annual price") {
-                                Text(ServicePlanFormatting.currency(enrollment.template.basePrice))
-                            }
-                            LabeledContent("Start date") {
-                                Text(APIDateFormatting.displayString(from: enrollment.startDate))
+                            if enrollment.fieldRevision == nil {
+                                LabeledContent("Annual price") {
+                                    Text(ServicePlanFormatting.currency(enrollment.template.basePrice))
+                                }
+                                LabeledContent("Start date") {
+                                    Text(APIDateFormatting.displayString(from: enrollment.startDate))
+                                }
                             }
                             if let nextBilling = enrollment.nextBillingDate {
                                 LabeledContent("Next billing") {
@@ -409,7 +429,10 @@ struct ServicePlanEnrollmentDetailView: View {
                                 Text(enrollment.autoRenew ? "Yes" : "No")
                             }
 
-                            if canManage && enrollment.canAccept {
+                            if userRole == "TECH", enrollment.fieldRevision != nil, enrollment.status == "DRAFT" {
+                                fieldAgreement(enrollment)
+                            }
+                            if canManage && enrollment.canAccept && enrollment.fieldCheckout != true {
                                 if enrollment.agreementSignedAt == nil {
                                     Text(enrollment.template.termsText ?? enrollment.template.name)
                                     if let amount = enrollment.paymentAmount {
@@ -424,9 +447,6 @@ struct ServicePlanEnrollmentDetailView: View {
                                 }
                                 .buttonStyle(StormPrimaryButtonStyle())
                                 .disabled(isActivating || (enrollment.agreementSignedAt == nil && (!consent || signer.isEmpty)))
-                                Text("Use after the customer agrees to the plan terms. This activates visits and billing.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -500,6 +520,11 @@ struct ServicePlanEnrollmentDetailView: View {
         }
         .background(StormTheme.page.ignoresSafeArea())
         .navigationTitle("Service plan")
+        .sheet(item: $checkout, onDismiss: {
+            Task { await fieldPayment(checkOnly: true) }
+        }) { link in
+            SafariView(url: link.url).ignoresSafeArea()
+        }
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
@@ -510,7 +535,85 @@ struct ServicePlanEnrollmentDetailView: View {
         error = nil
         defer { isLoading = false }
         do {
-            enrollment = try await env.apiClient.get(path: APIPath.maintenancePlanEnrollment(enrollmentId))
+            let latest: MaintenanceEnrollmentDTO = try await env.apiClient.reference(path: APIPath.maintenancePlanEnrollment(enrollmentId))
+            if latest.fieldRevision != enrollment?.fieldRevision {
+                signer = ""
+                consent = false
+            }
+            enrollment = latest
+        } catch {
+            self.error = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+
+    @ViewBuilder
+    private func fieldAgreement(_ plan: MaintenanceEnrollmentDTO) -> some View {
+        LabeledContent("Starts", value: "On payment")
+        if let zones = plan.zoneCount { LabeledContent("Zones", value: String(zones)) }
+        if let years = plan.durationYears {
+            LabeledContent("Term", value: years == 1 ? "1 year" : "\(years) years")
+        } else {
+            LabeledContent("Term", value: "Until cancelled")
+        }
+        if let names = plan.addonNames, !names.isEmpty {
+            LabeledContent("Add-ons", value: names.joined(separator: ", "))
+        }
+        if let days = plan.cancellationNoticeDays, days > 0 {
+            LabeledContent("Cancellation notice", value: "\(days) days")
+        }
+        if let policy = plan.cancellationPolicy { LabeledContent("Cancellation fee", value: policy) }
+        if let terms = plan.terms, let amount = plan.paymentAmount {
+            Divider()
+            Text("Customer agreement").font(.headline)
+            Text(terms).font(.subheadline)
+            LabeledContent("Due now", value: ServicePlanFormatting.currency(amount)).bold()
+            if plan.fieldSigned != true {
+                TextField("Customer signature · full name", text: $signer)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                Toggle(plan.billingFrequency == "MULTI_YEAR_UPFRONT"
+                       ? "I sign this agreement and authorize the one-time payment."
+                       : "I sign this agreement and authorize the recurring payments shown above.", isOn: $consent)
+            } else {
+                Label("Agreement signed", systemImage: "checkmark.circle")
+            }
+            Button(isActivating ? "Checking…" : "Continue to payment") {
+                Task { await fieldPayment(checkOnly: false) }
+            }
+            .buttonStyle(StormPrimaryButtonStyle())
+            .disabled(!network.isOnline || isActivating || (plan.fieldSigned != true &&
+                (!consent || signer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)))
+        } else {
+            Text("Agreement unavailable. Refresh the plan.").foregroundStyle(.red)
+        }
+    }
+
+    private func fieldPayment(checkOnly: Bool) async {
+        guard !isActivating, userRole == "TECH", let revision = enrollment?.fieldRevision else { return }
+        isActivating = true
+        error = nil
+        defer { isActivating = false }
+        struct Request: Encodable {
+            let checkOnly: Bool
+            let revision: String
+            let consent: Bool
+            let signer: String
+        }
+        do {
+            let result: PlanCheckoutResult = try await env.apiClient.post(
+                path: APIPath.maintenancePlanCheckout(enrollmentId),
+                body: Request(checkOnly: checkOnly, revision: revision, consent: consent, signer: checkOnly ? "" : signer))
+            if result.active {
+                await load()
+                onUpdated()
+            } else if !checkOnly, let url = result.checkoutURL {
+                signer = ""
+                consent = false
+                checkout = PlanCheckoutLink(url: url)
+            } else {
+                await load()
+                if enrollment?.isActivePlan != true { error = "Payment hasn’t been confirmed yet. Refresh or resume checkout." }
+            }
         } catch {
             self.error = (error as? APIError)?.message ?? error.localizedDescription
         }

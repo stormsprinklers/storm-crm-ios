@@ -36,7 +36,7 @@ struct ScheduleJobCreateSheet: View {
         self.employees = employees
         self.onCreated = onCreated
         _startDate = State(initialValue: start)
-        _endDate = State(initialValue: start.addingTimeInterval(3600))
+        _endDate = State(initialValue: AppointmentTime.defaultEnd(start))
         _assignedUserId = State(initialValue: defaultAssignedUserId ?? "")
     }
 
@@ -129,27 +129,21 @@ struct ScheduleJobCreateSheet: View {
                     Picker("Type", selection: $division) {
                         Text("Service").tag("SERVICE")
                         Text("Install").tag("INSTALL")
-                        Text("Holiday Lights").tag("HOLIDAY_LIGHTS")
+                        if branding.holidayLightingEnabled {
+                            Text("Holiday Lights").tag("HOLIDAY_LIGHTS")
+                        }
                     }
                     .pickerStyle(.segmented)
                 }
 
-                Section("Times") {
-                    DatePicker("Start", selection: $startDate, displayedComponents: [.date, .hourAndMinute])
-                    DatePicker("End", selection: $endDate, displayedComponents: [.date, .hourAndMinute])
-                }
+                AppointmentTimes(start: $startDate, end: $endDate)
 
                 Section("Assignment") {
                     if let role = env.auth.user?.role, UserRoles.isFieldRole(role) {
                         Text("Assigned to you")
                             .foregroundStyle(.secondary)
                     } else {
-                        Picker("Technician", selection: $assignedUserId) {
-                            Text("Unassigned").tag("")
-                            ForEach(employees) { employee in
-                                Text(employee.name).tag(employee.id)
-                            }
-                        }
+                        AppointmentTechnician(employees: employees, selection: $assignedUserId)
                     }
                 }
 

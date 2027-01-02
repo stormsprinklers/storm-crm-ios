@@ -74,7 +74,7 @@ struct CustomersListView: View {
                     ContentUnavailableView(
                         "No customers found",
                         systemImage: "person.2",
-                        description: Text(viewModel.error ?? "Try a different search or add a customer.")
+                        description: Text(viewModel.error ?? "")
                     )
                 } else {
                     List {
@@ -195,7 +195,15 @@ struct NewCustomerView: View {
 
     let onCreated: (String) -> Void
 
-    @State private var name = ""
+    @State private var firstName = ""
+    @State private var lastName = ""
+    private var name: String { [firstName.nilIfBlank, lastName.nilIfBlank].compactMap { $0 }.joined(separator: " ") }
+    @State private var suggestions: [AddressSuggestion] = []
+    @State private var selectedStreet: String?
+    @State private var addressTask: Task<Void, Never>?
+    @State private var resolvingAddress = false
+    @State private var addressError: String?
+
     @State private var phone = ""
     @State private var email = ""
     @State private var companyName = ""
@@ -210,7 +218,10 @@ struct NewCustomerView: View {
     var body: some View {
         Form {
             Section("Customer") {
-                TextField("Name", text: $name)
+                TextField("First name", text: $firstName)
+                    .textContentType(.givenName).textInputAutocapitalization(.words)
+                TextField("Last name", text: $lastName)
+                    .textContentType(.familyName).textInputAutocapitalization(.words)
                 TextField("Company name (optional)", text: $companyName)
             }
             Section("Contact") {
@@ -222,6 +233,16 @@ struct NewCustomerView: View {
             }
             Section("Address") {
                 TextField("Street", text: $address)
+                    .textContentType(.streetAddressLine1).textInputAutocapitalization(.words)
+                    .onChange(of: address) { _, street in searchStreet(street) }
+                if resolvingAddress { ProgressView() }
+                if let addressError { Text(addressError).font(.caption).foregroundStyle(.secondary) }
+                ForEach(suggestions, id: \.placeId) { suggestion in
+                    Button(suggestion.label) { resolve(suggestion) }.buttonStyle(.borderless)
+                }
+                if !suggestions.isEmpty {
+                    Text("Google Maps").font(.caption).foregroundStyle(.secondary)
+                }
                 TextField("City", text: $city)
                 TextField("State", text: $state)
                 TextField("ZIP", text: $zip)
@@ -237,6 +258,7 @@ struct NewCustomerView: View {
             }
         }
         .navigationTitle("New customer")
+        .onDisappear { addressTask?.cancel() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -244,7 +266,64 @@ struct NewCustomerView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { Task { await save() } }
-                    .disabled(isSaving || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(isSaving || resolvingAddress || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    private struct AddressSuggestion: Decodable {
+        let placeId: String
+        let label: String
+    }
+    private struct Suggestions: Decodable { let suggestions: [AddressSuggestion] }
+    private struct Place: Decodable {
+        struct Fields: Decodable {
+            let address, city, state, zip: String?
+        }
+        let address: Fields
+    }
+
+    private func searchStreet(_ street: String) {
+        addressTask?.cancel()
+        suggestions = []
+        addressError = nil
+        resolvingAddress = false
+        guard street != selectedStreet else { return }
+        selectedStreet = nil
+        let input = street.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard input.count >= 3 else { return }
+        addressTask = Task {
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+                let result: Suggestions = try await env.apiClient.get(
+                    path: "/api/maps/address-autocomplete", query: [.init(name: "input", value: input)])
+                guard !Task.isCancelled, address == street else { return }
+                suggestions = Array(result.suggestions.prefix(5))
+            } catch {
+                if !Task.isCancelled { addressError = "Suggestions unavailable. Enter the address manually." }
+            }
+        }
+    }
+
+    private func resolve(_ suggestion: AddressSuggestion) {
+        addressTask?.cancel()
+        suggestions = []
+        resolvingAddress = true
+        let original = address
+        addressTask = Task {
+            defer { if !Task.isCancelled { resolvingAddress = false } }
+            do {
+                let place: Place = try await env.apiClient.get(
+                    path: "/api/maps/address-autocomplete", query: [.init(name: "placeId", value: suggestion.placeId)])
+                guard !Task.isCancelled, original == address else { return }
+                let fields = place.address
+                selectedStreet = fields.address ?? original
+                address = fields.address ?? original
+                city = fields.city ?? ""
+                state = fields.state ?? ""
+                zip = fields.zip ?? ""
+            } catch {
+                if !Task.isCancelled { addressError = "Couldn’t load this address. Enter it manually." }
             }
         }
     }

@@ -123,9 +123,6 @@ struct IrrigationMapEditorView: View {
                 }
             }
 
-            Text("Published maps can still be changed. Move zones and markers, then tap Save & publish so the customer portal stays up to date.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
 
             if let error = viewModel.error {
                 Text(error).font(.caption).foregroundStyle(.red)
@@ -252,14 +249,6 @@ struct IrrigationMapEditorView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Draw zone \(viewModel.zones[safe: viewModel.activeZoneIndex]?.name ?? "")")
                     .font(.subheadline.bold())
-                Text(
-                    draftPoints.count >= 3
-                        ? "Tap the first point to close the polygon, or use Complete."
-                        : "Tap the map to place corners. Need at least 3 points, then tap the first point to close."
-                )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
                 HStack {
                     Button("Complete polygon") { completePolygon() }
                         .buttonStyle(StormPrimaryButtonStyle())
@@ -292,12 +281,6 @@ struct IrrigationMapEditorView: View {
         StormCard {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Map markers").font(.subheadline.bold())
-                Text(viewModel.markerPlacement == nil
-                     ? "Select a marker type, then tap the map to place it."
-                     : "Tap the map to place \(IrrigationConstants.markerStyle(for: viewModel.markerPlacement!).label).")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(IrrigationConstants.markerKinds, id: \.type) { kind in

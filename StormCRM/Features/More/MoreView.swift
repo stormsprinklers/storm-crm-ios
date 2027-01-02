@@ -50,16 +50,25 @@ struct MoreView: View {
                         Label("Vehicles", systemImage: "truck.box")
                     }
 
-                    NavigationLink {
-                        HolidayQuotesView()
-                    } label: {
-                        Label("Holiday Lighting", systemImage: "lightbulb.2")
+                    if branding.holidayLightingEnabled {
+                        NavigationLink {
+                            HolidayQuotesView()
+                        } label: {
+                            Label("Holiday Lighting", systemImage: "lightbulb.2")
+                        }
                     }
 
                     NavigationLink {
-                        CRMFieldToolView(tool: .priceBook)
+                        if offlineSync.isOnline { CRMFieldToolView(tool: .priceBook) }
+                        else { SavedPriceBookView() }
                     } label: {
                         Label("Price Book", systemImage: "book.closed")
+                    }
+
+                    if branding.maintenancePlansEnabled, let role = auth.user?.role, UserRoles.canViewMaintenancePlans(role) {
+                        NavigationLink { PlanCatalogView() } label: {
+                            Label("Maintenance Plans", systemImage: "shield.lefthalf.filled")
+                        }
                     }
 
                     NavigationLink {

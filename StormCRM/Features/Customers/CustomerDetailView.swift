@@ -856,9 +856,6 @@ struct CustomerEditView: View {
             if UserRoles.canEditCustomerTags(userRole) {
                 Section("Tags") {
                     TextField("Tags (comma-separated)", text: $tagsText)
-                    Text("You can also add and remove tags on the customer profile.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
             if UserRoles.canFlagDoNotService(userRole) {

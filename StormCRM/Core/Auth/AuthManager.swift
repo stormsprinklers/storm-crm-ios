@@ -2,7 +2,9 @@ import Foundation
 
 @MainActor
 final class AuthManager: ObservableObject {
-    @Published private(set) var user: UserDTO?
+    @Published private(set) var user: UserDTO? {
+        didSet { ReferenceSync.shared.bind(user, api: apiClient) }
+    }
     @Published private(set) var isAuthenticated = false
     @Published var lastError: String?
     /// Set after password login when MFA is required.

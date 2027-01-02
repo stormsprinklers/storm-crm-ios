@@ -20,6 +20,9 @@ struct LineItemsBuilderView: View {
     @State private var isReverting = false
     @State private var error: String?
     @State private var optionId: String?
+    @State private var estimateDetail: EstimateDetailDTO?
+    @State private var plan: EstimatePlanLine?
+    @State private var recommendationVersion = 0
     @State private var activeAddSheet: AddSheet?
     @State private var quantityDrafts: [String: Double] = [:]
     @State private var quantityFlushTasks: [String: Task<Void, Never>] = [:]
@@ -54,6 +57,14 @@ struct LineItemsBuilderView: View {
                 }
             }
 
+            if let estimateDetail {
+                EstimatePlanRows(owner: owner, optionId: optionId, loadedEstimate: estimateDetail,
+                    onPlanChanged: { plan = $0 },
+                    beforeLaunch: { await flushPendingQuantities() },
+                    onReturn: { Task { await refreshEstimate() } })
+                    .id(recommendationVersion)
+            }
+
             sectionBlock(
                 title: "Services",
                 sectionItems: serviceItems,
@@ -85,10 +96,11 @@ struct LineItemsBuilderView: View {
                     .foregroundStyle(.secondary)
                 }
                 HStack {
-                    Text("Total").fontWeight(.semibold)
+                    Text(plan == nil ? "Total" : "One-time total").fontWeight(.semibold)
                     Spacer()
                     Text(liveTotal, format: .currency(code: "USD")).fontWeight(.semibold)
                 }
+                if let plan { EstimatePlanTotal(plan: plan) }
             }
         }
         .listStyle(.insetGrouped)
@@ -125,7 +137,7 @@ struct LineItemsBuilderView: View {
             }
         }
         .sheet(item: $activeAddSheet, onDismiss: {
-            Task { await reload() }
+            Task { await refreshEstimate() }
         }) { sheet in
             NavigationStack {
                 switch sheet {
@@ -223,6 +235,10 @@ struct LineItemsBuilderView: View {
                 Task {
                     for id in ids { await deleteItem(id) }
                 }
+            }
+
+            if case .service = browseType, let plan {
+                EstimatePlanItemRow(plan: plan)
             }
 
             Button {
@@ -376,6 +392,11 @@ struct LineItemsBuilderView: View {
         quantityFlushTasks.values.forEach { $0.cancel() }
         quantityFlushTasks.removeAll()
         quantityDrafts.removeAll()
+    }
+
+    private func refreshEstimate() async {
+        await reload()
+        recommendationVersion += 1
     }
 
     private func confirmEdits() async {
@@ -650,6 +671,15 @@ struct LineItemsBuilderView: View {
                 }
                 let computedSub = items.reduce(0.0) { $0 + $1.displayTotal }
                 let option = optionId.flatMap { id in estimate.options.first(where: { $0.id == id }) }
+                let previous = estimateDetail?.options.first { $0.id == optionId }
+                if didCaptureBaseline, let revision = option?.installationQuote?.revision,
+                   revision != previous?.installationQuote?.revision {
+                    // The Designer transaction also replaces documents and a private budget.
+                    // Cancel can undo local edits, but must preserve the imported quote.
+                    baselineItems = EstimateRecommendation.mergingInstallation(baseline: baselineItems,
+                        current: items, id: { $0.id })
+                }
+                estimateDetail = estimate
                 // Prefer server option totals when present; fall back to qty×price when API left totals at $0.
                 subtotal = (option?.subtotal ?? estimate.subtotal).positiveOr(computedSub)
                 discountTotal = discounts.isEmpty
@@ -745,9 +775,6 @@ struct LineItemDetailEditView: View {
                         axis: .vertical
                     )
                     .lineLimit(3...10)
-                    Text("A short preview appears on the line item; the full text is included on invoices and receipts.")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
                 }
             }
 

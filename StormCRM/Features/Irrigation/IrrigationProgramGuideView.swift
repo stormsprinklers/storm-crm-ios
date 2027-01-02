@@ -11,13 +11,9 @@ struct IrrigationProgramGuideView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // Title comes from the parent section (e.g. "Controller program guide").
-            Text("Program each zone for the minutes shown at every start time. Total is all starts combined on a watering day.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
 
             if programs.isEmpty {
-                Text("Add zones with vegetation and irrigation types to generate a programming guide.")
+                Text("No zones")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {

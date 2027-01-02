@@ -29,6 +29,7 @@ final class OfflineSyncManager: ObservableObject {
                 let wasOffline = !self.isOnline
                 self.isOnline = online
                 if online && wasOffline {
+                    if let api = self.apiClient { ReferenceSync.shared.resume(api) }
                     self.flushOutbox()
                 }
             }
@@ -277,6 +278,7 @@ final class OfflineSyncManager: ObservableObject {
     }
 
     func handleAppForegrounded() {
+        if let apiClient { ReferenceSync.shared.resume(apiClient) }
         TimerRunningNotificationHelper.cancelScheduledReminder()
     }
 

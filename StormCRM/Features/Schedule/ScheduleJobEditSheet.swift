@@ -24,24 +24,11 @@ struct ScheduleJobEditSheet: View {
                     }
                 }
 
-                Section("Times") {
-                    DatePicker("Start", selection: $startDate, displayedComponents: [.date, .hourAndMinute])
-                    DatePicker("End", selection: $endDate, displayedComponents: [.date, .hourAndMinute])
-                }
+                AppointmentTimes(start: $startDate, end: $endDate)
 
                 Section("Assignment") {
-                    if let selected = selectedEmployee {
-                        LabeledContent("Current") {
-                            NamedColorChip(person: selected.namedColor)
-                        }
-                    }
                     if !employeeOptions.isEmpty {
-                        Picker("Assigned technician", selection: $assignedUserId) {
-                            Text("Unassigned").tag("")
-                            ForEach(employeeOptions) { employee in
-                                Text(employee.name).tag(employee.id)
-                            }
-                        }
+                        AppointmentTechnician(employees: employeeOptions, selection: $assignedUserId)
                     } else {
                         Text("Loading technicians…")
                             .foregroundStyle(.secondary)
@@ -88,11 +75,6 @@ struct ScheduleJobEditSheet: View {
             )
         }
         return list
-    }
-
-    private var selectedEmployee: ScheduleEmployeeDTO? {
-        guard !assignedUserId.isEmpty else { return nil }
-        return employeeOptions.first(where: { $0.id == assignedUserId })
     }
 
     private func syncFromJob() {

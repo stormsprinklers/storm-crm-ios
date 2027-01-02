@@ -8,6 +8,7 @@ struct EstimatePresentView: View {
     var onUpdated: () async -> Void
     var onApproveOption: (String, Double) -> Void
 
+    @State private var plan: EstimatePlanLine?
     @State private var estimate: EstimateDetailDTO?
     @State private var isLoading = true
     @State private var error: String?
@@ -55,7 +56,7 @@ struct EstimatePresentView: View {
                             description: Text(error)
                         )
                     } else {
-                        ScrollView(.horizontal, showsIndicators: false) {
+                        ScrollView([.horizontal, .vertical], showsIndicators: false) {
                             HStack(alignment: .top, spacing: 16) {
                                 ForEach(ranked) { option in
                                     presentCard(option)
@@ -178,9 +179,19 @@ struct EstimatePresentView: View {
                 }
             }
             .padding()
+            if let plan {
+                VStack(alignment: .leading, spacing: 8) {
+                    EstimatePlanItemRow(plan: plan)
+                    Divider()
+                    LabeledContent("One-time total", value: ServicePlanFormatting.currency(option.total))
+                        .font(.subheadline.weight(.semibold))
+                    EstimatePlanTotal(plan: plan)
+                }.padding(.horizontal)
+            }
             HStack {
-                Text(option.total, format: .currency(code: "USD"))
-                    .font(.headline)
+                if plan == nil {
+                    Text(option.total, format: .currency(code: "USD")).font(.headline)
+                }
                 Spacer()
                 Button("View option") { openOptionId = option.id }
                     .buttonStyle(StormPrimaryButtonStyle())
@@ -219,8 +230,9 @@ struct EstimatePresentView: View {
                 presentPhoto(url: option.photoUrl, height: 220)
                 List {
                     Section {
-                        Text(option.total, format: .currency(code: "USD"))
-                            .font(.title2.weight(.bold))
+                        if plan == nil {
+                            Text(option.total, format: .currency(code: "USD")).font(.title2.weight(.bold))
+                        }
                         if let description = option.description, !description.isEmpty {
                             Text(description)
                         }
@@ -237,6 +249,14 @@ struct EstimatePresentView: View {
                                 Spacer()
                                 Text(item.displayTotal, format: .currency(code: "USD"))
                             }
+                        }
+                        if let plan { EstimatePlanItemRow(plan: plan) }
+                    }
+                    if let plan {
+                        Section {
+                            LabeledContent("One-time total", value: ServicePlanFormatting.currency(option.total))
+                                .font(.subheadline.weight(.semibold))
+                            EstimatePlanTotal(plan: plan)
                         }
                     }
                     if estimate.status != "APPROVED" && estimate.status != "CONVERTED" {
@@ -272,7 +292,9 @@ struct EstimatePresentView: View {
         error = nil
         defer { isLoading = false }
         do {
-            estimate = try await env.apiClient.post(path: APIPath.estimatePresent(estimateId))
+            let prepared: EstimateDetailDTO = try await env.apiClient.post(path: APIPath.estimatePresent(estimateId))
+            plan = try await EstimatePlanLine.load(id: estimateId, env: env)
+            estimate = prepared
         } catch {
             self.error = (error as? APIError)?.message ?? error.localizedDescription
         }

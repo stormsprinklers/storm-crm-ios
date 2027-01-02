@@ -160,9 +160,6 @@ struct DashboardView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if !env.offlineSync.isOnline {
-                        offlineBanner
-                    }
 
                     if let user = auth.user {
                         greetingSection(user: user)
@@ -210,18 +207,6 @@ struct DashboardView: View {
         }
     }
 
-    private var offlineBanner: some View {
-        HStack {
-            Image(systemName: "wifi.slash")
-            Text("You're offline — calls, SMS, Rachio, and card/QR payments need a connection. Cash/check can still be recorded and will sync later.")
-                .font(.caption)
-        }
-        .foregroundStyle(.orange)
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-    }
 
     @ViewBuilder
     private func alertsSection(_ alerts: MobileDashboardDTO.AlertsDTO) -> some View {
@@ -405,10 +390,6 @@ struct DashboardView: View {
                     }
                 } else if viewModel.isLoading {
                     ProgressView()
-                } else {
-                    Text("Weekly stats will appear here once you complete jobs this week.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
                 }
             }
         }

@@ -37,9 +37,7 @@ final class VisitDetailViewModel: ObservableObject {
         }
 
         if offlineSync?.hasPendingChanges(forVisitId: visitId) == true {
-            if useCache() {
-                actionMessage = "Unsynced changes are saved on this device and will upload when you're online."
-            }
+            _ = useCache()
             if offlineSync?.isOnline == true {
                 offlineSync?.flushOutbox()
             }
@@ -47,10 +45,8 @@ final class VisitDetailViewModel: ObservableObject {
         }
 
         if offlineSync?.isOnline == false {
-            if useCache() {
-                actionMessage = "You're offline — changes will sync when you're back online."
-            } else {
-                error = "This visit isn't available offline. Open it once while you have a connection so it can be cached."
+            if !useCache() {
+                error = "Visit unavailable on this device."
             }
             return
         }
@@ -83,9 +79,7 @@ final class VisitDetailViewModel: ObservableObject {
                 default: break
                 }
             }
-            if useCache() {
-                actionMessage = "Showing cached visit — some details may be out of date."
-            } else {
+            if !useCache() {
                 self.error = (error as? APIError)?.message ?? error.localizedDescription
             }
         }
@@ -158,7 +152,7 @@ final class VisitDetailViewModel: ObservableObject {
                 visit = current
             }
             offlineSync?.applyOfflineNote(visitId: visitId, note: note)
-            actionMessage = "Note saved on this device — will sync when online"
+            actionMessage = nil
             return true
         }
 
@@ -225,7 +219,6 @@ final class VisitDetailViewModel: ObservableObject {
                     method: "PATCH",
                     bodyData: data
                 )
-                actionMessage = "Saved offline — will sync when online"
             }
             return
         }
@@ -243,7 +236,6 @@ final class VisitDetailViewModel: ObservableObject {
                         method: "PATCH",
                         bodyData: data
                     )
-                    actionMessage = "Saved offline — will sync when online"
                     return
                 }
             }
@@ -298,7 +290,7 @@ final class VisitDetailViewModel: ObservableObject {
                 visit = current
             }
             offlineSync?.applyOfflineWorkSummary(visitId: visitId, summary: summary)
-            actionMessage = "Work summary saved on this device — will sync when online"
+            actionMessage = nil
             return true
         }
 
@@ -406,6 +398,7 @@ struct VisitDetailView: View {
     @EnvironmentObject private var branding: CompanyBranding
     @Environment(\.dismiss) private var dismiss
     let visitId: String
+    @ObservedObject private var network = NetworkReachability.shared
     @StateObject private var viewModel = VisitDetailViewModel()
     @State private var activeSheet: VisitActiveSheet?
     @State private var showFinishBillingPrompt = false
@@ -434,6 +427,38 @@ struct VisitDetailView: View {
         }
     }
 
+    @ViewBuilder
+    private func visitHeader(_ visit: VisitDetailDTO) -> some View {
+        if visit.customer?.doNotService == true {
+            DoNotServiceBanner()
+        }
+
+        if !network.isOnline {
+            Text("You're offline — changes will sync when you're back online.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        if let message = viewModel.actionMessage {
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text(visit.title)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(StormTheme.navy)
+            HStack(spacing: 8) {
+                StormBadge(text: visit.status.visitDisplayLabel, style: .accent)
+                if visit.isCallback == true {
+                    StormBadge(text: "Callback", style: .warning)
+                }
+                if env.offlineSync.hasPendingPayment(forVisitId: visitId) {
+                    StormBadge(text: "Payment pending sync", style: .warning)
+                }
+            }
+        }
+    }
+
     var body: some View {
         Group {
             if let visit = viewModel.visit {
@@ -455,30 +480,7 @@ struct VisitDetailView: View {
                                 )
                                 let canEditSchedule = env.auth.user != nil
 
-                                if visit.customer?.doNotService == true {
-                                    DoNotServiceBanner()
-                                }
-
-                                if let message = viewModel.actionMessage {
-                                    Text(message)
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(visit.title)
-                                        .font(.title2.weight(.semibold))
-                                        .foregroundStyle(StormTheme.navy)
-                                    HStack(spacing: 8) {
-                                        StormBadge(text: visit.status.visitDisplayLabel, style: .accent)
-                                        if visit.isCallback == true {
-                                            StormBadge(text: "Callback", style: .warning)
-                                        }
-                                        if env.offlineSync.hasPendingPayment(forVisitId: visitId) {
-                                            StormBadge(text: "Payment pending sync", style: .warning)
-                                        }
-                                    }
-                                }
+                                visitHeader(visit)
 
                                 visitTimeActions(visit, total: total, paymentSummary: paymentSummary)
 
@@ -556,8 +558,10 @@ struct VisitDetailView: View {
 
                         if env.auth.user.map({ UserRoles.canDeleteVisit($0.role) }) == true {
                             Divider()
-                            Button("Delete visit", role: .destructive) {
+                            Button(role: .destructive) {
                                 showDeleteConfirm = true
+                            } label: {
+                                Label("Delete visit", systemImage: "trash")
                             }
                             .disabled(viewModel.isDeleting)
                         }
@@ -1172,13 +1176,9 @@ private struct InstallationTaskCard: View {
                             }
                             comparison("Job cost", report.jobExpected, report.jobActual)
                             Text("Labor at \(money(report.rateCents))/hr · Recorded visit payroll \(money(report.payrollCents))").font(.caption)
-                            Text("— means data is pending or unavailable.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
-            }
-            if offline {
-                Button("Reconnect to check installation tasks") { Task { await load() } }
             }
         }
         .task(id: status) {

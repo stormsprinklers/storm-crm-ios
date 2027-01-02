@@ -3,6 +3,7 @@ import SwiftUI
 /// Create a new visit/job for a specific customer from the customer profile.
 struct CustomerVisitCreateSheet: View {
     @EnvironmentObject private var env: AppEnvironment
+    @EnvironmentObject private var branding: CompanyBranding
     @Environment(\.dismiss) private var dismiss
 
     let customer: CustomerDTO
@@ -41,7 +42,7 @@ struct CustomerVisitCreateSheet: View {
         comps.minute = 0
         let start = calendar.date(from: comps) ?? Date().addingTimeInterval(3600)
         _startDate = State(initialValue: start)
-        _endDate = State(initialValue: start.addingTimeInterval(3600))
+        _endDate = State(initialValue: AppointmentTime.defaultEnd(start))
 
         let primary = properties.first(where: { $0.isPrimary == true }) ?? properties.first
         _propertyId = State(initialValue: primary?.id ?? "")
@@ -79,23 +80,18 @@ struct CustomerVisitCreateSheet: View {
                     Picker("Type", selection: $division) {
                         Text("Service").tag("SERVICE")
                         Text("Install").tag("INSTALL")
+                        if branding.holidayLightingEnabled {
+                            Text("Holiday Lights").tag("HOLIDAY_LIGHTS")
+                        }
                     }
                     .pickerStyle(.segmented)
                     Toggle("Callback", isOn: $isCallback)
                 }
 
-                Section("Times") {
-                    DatePicker("Start", selection: $startDate, displayedComponents: [.date, .hourAndMinute])
-                    DatePicker("End", selection: $endDate, displayedComponents: [.date, .hourAndMinute])
-                }
+                AppointmentTimes(start: $startDate, end: $endDate)
 
                 Section("Assignment") {
-                    Picker("Technician", selection: $assignedUserId) {
-                        Text("Unassigned").tag("")
-                        ForEach(employees) { employee in
-                            Text(employee.name).tag(employee.id)
-                        }
-                    }
+                    AppointmentTechnician(employees: employees, selection: $assignedUserId)
                 }
 
                 if !properties.isEmpty {
@@ -115,11 +111,6 @@ struct CustomerVisitCreateSheet: View {
                         ForEach(serviceAreas) { area in
                             Text(area.name).tag(area.id)
                         }
-                    }
-                    if serviceAreaId.isEmpty, resolvedZip == nil {
-                        Text("Pick a service area, or add a ZIP to the customer/property so it can be matched automatically.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                 }
 
@@ -243,11 +234,6 @@ struct CustomerEstimateCreateSheet: View {
                     }
                 }
 
-                Section {
-                    Text("Creates a draft estimate. You can add line items on the next screen and send it to the customer.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
 
                 if let error {
                     Section {

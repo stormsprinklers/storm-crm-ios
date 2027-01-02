@@ -13,14 +13,7 @@ private enum MaintenancePlanPaymentSetup: String, CaseIterable, Identifiable {
         }
     }
 
-    var detail: String {
-        switch self {
-        case .chargeOnVisit:
-            return "Adds the plan price as a line item on this visit."
-        case .recurring:
-            return "Creates an enrollment for ongoing plan billing."
-        }
-    }
+
 }
 
 struct EnrollMaintenancePlanFromVisitView: View {
@@ -112,10 +105,6 @@ struct EnrollMaintenancePlanFromVisitView: View {
                         }
                     }
                     .pickerStyle(.inline)
-
-                    Text(paymentSetup.detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
 
                     if paymentSetup == .chargeOnVisit {
                         LabeledContent("Line item total") {
@@ -220,7 +209,7 @@ struct EnrollMaintenancePlanFromVisitView: View {
             ?? properties.first?.id
             ?? ""
         do {
-            let response: MaintenancePlanTemplatesResponse = try await env.apiClient.get(
+            let response: MaintenancePlanTemplatesResponse = try await env.apiClient.reference(
                 path: APIPath.maintenancePlanTemplates
             )
             templates = response.templates.filter(\.active)

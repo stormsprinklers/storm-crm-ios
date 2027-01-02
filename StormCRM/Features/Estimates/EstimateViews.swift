@@ -347,7 +347,7 @@ struct EstimateDetailView: View {
 
     private var waitingForApprovalBanner: some View {
         StormCard {
-            Text("Waiting for customer approval — this screen updates when they sign.")
+            Text("Awaiting approval")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -477,12 +477,9 @@ struct EstimateDetailView: View {
                             .onSubmit { Task { await saveOptionLabel() } }
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Notes for AI")
+                        Text("Internal AI notes")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Text("Staff only. Helps write the homeowner description and pick a photo.")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
                         TextField("Optional context for this option", text: $optionNotesDraft, axis: .vertical)
                             .lineLimit(3...8)
                             .textFieldStyle(.roundedBorder)

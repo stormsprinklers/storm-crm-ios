@@ -86,7 +86,7 @@ struct DiscountBrowseAddView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            let response: CatalogDiscountsResponse = try await env.apiClient.get(
+            let response: CatalogDiscountsResponse = try await env.apiClient.reference(
                 path: APIPath.priceBookDiscounts
             )
             catalog = response.discounts

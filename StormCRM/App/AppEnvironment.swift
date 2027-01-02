@@ -130,6 +130,7 @@ final class AppEnvironment: ObservableObject {
         let auth = AuthManager(tokenStore: tokenStore, apiClient: apiClient)
 
         self.auth = auth
+        if auth.isAuthenticated { ReferenceSync.shared.bind(auth.user, api: apiClient) }
 
         apiClient.onSessionInvalidated = { [weak auth] in
             auth?.handleSessionInvalidated()

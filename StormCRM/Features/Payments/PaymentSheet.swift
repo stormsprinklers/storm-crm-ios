@@ -45,14 +45,8 @@ struct VisitPaymentsSection: View {
                             }
                         }
                     }
-                } else if total <= 0 {
-                    Text("Add line items to bill this visit.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else if !hasLineItems {
-                    Text("Add at least one line item before collecting payment or sending an invoice.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                } else if total <= 0 || !hasLineItems {
+                    Text("No billable items").foregroundStyle(.secondary)
                 } else {
                     Text(amountDue, format: .currency(code: "USD"))
                         .font(.title2.weight(.bold))
@@ -62,18 +56,10 @@ struct VisitPaymentsSection: View {
                         Text("Invoice \(invoice.invoiceNumber) · \(invoice.status.replacingOccurrences(of: "_", with: " "))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                    } else {
-                        Text("Invoice will be created when you collect or send.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
 
                     VStack(spacing: 8) {
-                        if !env.offlineSync.isOnline {
-                            Text("Offline — cash/check and send-link can be saved securely and sync when you're back online. Card and QR need a connection.")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                        } else if env.offlineSync.hasPendingPayment(forVisitId: visitId) {
+                        if env.offlineSync.hasPendingPayment(forVisitId: visitId) {
                             let label = env.offlineSync.pendingPaymentMethodLabel(forVisitId: visitId) ?? "Payment"
                             Text("\(label) recorded on device — waiting to sync.")
                                 .font(.caption)
@@ -334,11 +320,7 @@ struct PaymentSheet: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(
-                    env.offlineSync.isOnline
-                        ? "Admins will be notified that this job was collected with cash or check."
-                        : "Saved encrypted on this device. It will sync and notify admins when you're back online."
-                )
+                Text("Admins will be notified of this payment.")
             }
             .onAppear { env.collectingPaymentVisitId = visitId }
             .onDisappear {
@@ -367,16 +349,6 @@ struct PaymentSheet: View {
                 .keyboardType(.decimalPad).font(.title.weight(.bold))
                 .onChange(of: requestedAmount) { _, value in requestedAmount = min(maximumAmount, max(0, value)) }
 
-            Text("How do you want to collect?")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            if !env.offlineSync.isOnline {
-                Text("You're offline. Cash/check and send-link are saved encrypted on this device and sync when signal returns.")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-
             ForEach(PaymentCollectMethod.allCases) { method in
                 let needsNet = method.requiresOnline && !env.offlineSync.isOnline
                 Button {
@@ -391,10 +363,6 @@ struct PaymentSheet: View {
                             Text(method.title)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(needsNet ? Color.secondary : StormTheme.navy)
-                            Text(needsNet ? "Needs an internet connection" : method.subtitle)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.leading)
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
@@ -433,10 +401,6 @@ struct PaymentSheet: View {
                 switch method {
                 case .manualCard:
                     if let checkoutURL {
-                        Text("Complete card payment below. You'll return here when finished.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
                         if let lastCardError {
                             Text(lastCardError)
                                 .font(.subheadline.weight(.semibold))
@@ -448,10 +412,6 @@ struct PaymentSheet: View {
                     }
                 case .qrCode:
                     if let payLink {
-                        Text("Have the customer scan this code to pay.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
                         if let image = QRCodeImage.make(from: payLink) {
                             Image(uiImage: image)
                                 .interpolation(.none)
@@ -664,7 +624,7 @@ struct PaymentSheet: View {
             secure: true,
             relatedVisitId: visitId
         )
-        statusMessage = "Payment link request saved offline — it will send when you're back online."
+        statusMessage = "Payment link queued."
         onCompleted()
         if !fromQR {
             selectedMethod = .sendLink
@@ -729,7 +689,7 @@ struct PaymentSheet: View {
         )
         cashCheckKind = method
         statusMessage =
-            "\(method == "CASH" ? "Cash" : "Check") payment saved securely on this device. It will sync and notify admins when you're back online."
+            "\(method == "CASH" ? "Cash" : "Check") payment queued."
         playSuccess()
     }
 

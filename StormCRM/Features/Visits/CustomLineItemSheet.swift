@@ -37,9 +37,6 @@ struct CustomLineItemSheet: View {
                     } else {
                         TextField("Price", text: $unitPrice).keyboardType(.decimalPad)
                     }
-                } footer: {
-                    Text("Quantity defaults to 1. You can change it after adding.")
-                        .font(.caption)
                 }
 
                 if let error {

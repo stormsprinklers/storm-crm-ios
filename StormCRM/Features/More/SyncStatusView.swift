@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct SyncStatusView: View {
+    @EnvironmentObject private var env: AppEnvironment
+    @EnvironmentObject private var branding: CompanyBranding
+    @ObservedObject private var downloads = ReferenceSync.shared
     @EnvironmentObject private var offlineSync: OfflineSyncManager
     @State private var mutations: [OutboxMutation] = []
 
@@ -21,16 +24,22 @@ struct SyncStatusView: View {
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
-            } footer: {
-                Text("Visit notes, work summaries, checklist updates, photos, and offline payments (cash/check, send-link) are queued here and sent when you're back online. Payment payloads are encrypted on device.")
+            }
+
+            Section("Offline data") {
+                savedDate("Price Book", downloads.catalogDate)
+                if branding.maintenancePlansEnabled, let role = env.auth.user?.role, UserRoles.canViewMaintenancePlans(role) {
+                    savedDate("Maintenance Plans", downloads.plansDate)
+                }
+                savedDate("Messages · 7 days", downloads.inboxDate)
+                if downloads.refreshing { ProgressView("Updating…") }
             }
 
             Section("Outbox") {
                 if mutations.isEmpty {
                     ContentUnavailableView(
                         "All synced",
-                        systemImage: "checkmark.icloud",
-                        description: Text("No pending or failed changes.")
+                        systemImage: "checkmark.icloud"
                     )
                 } else {
                     ForEach(mutations, id: \.id) { mutation in
@@ -47,20 +56,32 @@ struct SyncStatusView: View {
         }
         .navigationTitle("Sync status")
         .refreshable {
-            offlineSync.flushOutbox()
+            syncNow()
             reload()
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Sync now") {
-                    offlineSync.flushOutbox()
+                    syncNow()
                     reload()
                 }
-                .disabled(!offlineSync.isOnline || offlineSync.pendingCount == 0)
+                .disabled(!offlineSync.isOnline || downloads.refreshing)
             }
         }
         .onAppear { reload() }
         .onChange(of: offlineSync.pendingCount) { _, _ in reload() }
+    }
+
+    private func savedDate(_ title: String, _ date: Date?) -> some View {
+        LabeledContent(title, value: date?.formatted(date: .abbreviated, time: .shortened) ?? "Not downloaded")
+    }
+
+    private func syncNow() {
+        offlineSync.flushOutbox()
+        downloads.downloadNow(env.apiClient)
+        let window = OfflineVisitWindow.range()
+        let visits = offlineSync.cachedVisits(from: window.start, to: window.end)
+        offlineSync.prefetchNearbyVisitDetails(from: visits, api: env.apiClient)
     }
 
     private func reload() {

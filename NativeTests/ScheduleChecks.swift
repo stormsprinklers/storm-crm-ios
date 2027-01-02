@@ -37,7 +37,7 @@ struct OfflineSyncManager {
         var rows: [[String: Any]] = []
         for index in 0..<200 {
             let time = start.addingTimeInterval(24000 + Double(index) * 120)
-            let person = ["id": String(index % 10), "name": "Tech \(index % 10)"]
+            let person = ["color": "#123456", "id": String(index % 10), "name": "Tech \(index % 10)"]
             let row: [String: Any] = ["id": "\(request)-\(index)", "title": "Job", "division": "SERVICE",
                 "status": "SCHEDULED", "assignedUser": person, "assignedUsers": [person],
                 "startAt": APIDateFormatting.queryString(from: time),
@@ -52,6 +52,15 @@ struct OfflineSyncManager {
 
 @main struct ScheduleChecks {
     @MainActor static func main() async {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let start = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 22, minute: 45))!
+        let end = AppointmentTime.defaultEnd(start)
+        precondition(calendar.component(.day, from: end) == 2)
+        precondition(calendar.component(.hour, from: end) == 1)
+        let moved = AppointmentTime.onDay(start, time: end, calendar: calendar)
+        precondition(calendar.isDate(moved, inSameDayAs: start))
+        precondition(calendar.component(.hour, from: moved) == 1 && calendar.component(.minute, from: moved) == 45)
         let api = APIClient()
         let list = CustomersListViewModel()
         for page in 1...3 {
@@ -71,12 +80,13 @@ struct OfflineSyncManager {
         let columns = ScheduleColumn.make(jobs, filter: "", split: true)
         precondition(columns.count == 10)
         for column in columns {
+            precondition(column.color == "#123456")
             precondition(column.items.count == 20)
             precondition(column.items.allSatisfy { $0.count == 3 && $0.job.assignedUser?.id == column.id })
         }
         let t = Date()
         let slots = ScheduleTimelineGeometry.slots([(t,t+60),(t+30,t+100),(t+100,t+200)])
         precondition(slots.map(\.count) == [2,2,1] && slots.map(\.index) == [0,1,0])
-        print("PASS: pagination, search reset, 40 racing weeks, 200 appointments, 10 technicians and overlaps")
+        print("PASS: overnight timing, date changes, technician colors, pagination, search reset, 40 racing weeks, 200 appointments, 10 technicians and overlaps")
     }
 }

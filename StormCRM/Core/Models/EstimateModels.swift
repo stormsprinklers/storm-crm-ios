@@ -8,6 +8,12 @@ struct EstimateOptionDTO: Decodable, Identifiable {
     let internalNotes: String?
     let photoUrl: String?
     let declinedAt: String?
+    let canDesignInstallation: Bool
+    struct InstallationQuote: Decodable {
+        let revision: String
+        let zones: Int?
+    }
+    let installationQuote: InstallationQuote?
     let sortOrder: Int
     let subtotal: Double
     let discountTotal: Double
@@ -16,7 +22,7 @@ struct EstimateOptionDTO: Decodable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, letter, label, description, internalNotes, photoUrl, declinedAt
-        case sortOrder, subtotal, discountTotal, total, displayNumber
+        case sortOrder, subtotal, discountTotal, total, displayNumber, canDesignInstallation, installationQuote
     }
 
     init(from decoder: Decoder) throws {
@@ -28,6 +34,8 @@ struct EstimateOptionDTO: Decodable, Identifiable {
         internalNotes = try container.decodeIfPresent(String.self, forKey: .internalNotes)
         photoUrl = try container.decodeIfPresent(String.self, forKey: .photoUrl)
         declinedAt = try container.decodeIfPresent(String.self, forKey: .declinedAt)
+        canDesignInstallation = try container.decodeIfPresent(Bool.self, forKey: .canDesignInstallation) ?? false
+        installationQuote = try container.decodeIfPresent(InstallationQuote.self, forKey: .installationQuote)
         sortOrder = try container.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
         subtotal = try container.decodeFlexibleDouble(forKey: .subtotal) ?? 0
         discountTotal = try container.decodeFlexibleDouble(forKey: .discountTotal) ?? 0

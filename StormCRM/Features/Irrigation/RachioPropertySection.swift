@@ -62,11 +62,6 @@ struct RachioPropertySection: View {
 
     private var sectionContent: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !isOnline {
-                Text("Rachio controls need an internet connection.")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
 
             if let error {
                 Text(error).font(.caption).foregroundStyle(.red)
@@ -164,6 +159,7 @@ struct RachioPropertySection: View {
     }
 
     private func load() async {
+        guard isOnline else { return }
         error = nil
         do {
             let response: RachioStatusResponse = try await env.apiClient.get(
@@ -296,9 +292,6 @@ private struct RachioLinkDeviceSheet: View {
                             .scaledToFit()
                             .frame(width: 36, height: 36)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        Text("Link a Rachio device to this property.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
                     }
                 }
 

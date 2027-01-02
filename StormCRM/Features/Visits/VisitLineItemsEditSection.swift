@@ -33,7 +33,7 @@ struct VisitLineItemsEditSection: View {
                 }
 
                 if items.isEmpty {
-                    Text("Add items from the price book or create a custom line item.")
+                    Text("No line items")
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(items) { item in

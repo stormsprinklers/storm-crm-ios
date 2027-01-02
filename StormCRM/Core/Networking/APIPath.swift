@@ -1,6 +1,8 @@
 import Foundation
 
 enum APIPath {
+    static let offlineMessages = "/api/mobile/offline/messages"
+    static let offlinePriceBook = "/api/mobile/offline/price-book"
     static let mobileLogin = "/api/mobile/auth/login"
     static let mobileMfa = "/api/mobile/auth/mfa"
     static let mobileMfaResend = "/api/mobile/auth/mfa/resend"
@@ -37,6 +39,9 @@ enum APIPath {
     static func maintenancePlanEnrollment(_ id: String) -> String {
         "/api/maintenance-plans/enrollments/\(id)"
     }
+    static func maintenancePlanCheckout(_ id: String) -> String {
+        "/api/maintenance-plans/enrollments/\(id)/checkout"
+    }
     static func maintenancePlanEnrollmentAccept(_ id: String) -> String {
         "/api/maintenance-plans/enrollments/\(id)/accept"
     }
@@ -51,6 +56,7 @@ enum APIPath {
     static let priceBookCategories = "/api/price-book/categories"
     static let estimates = "/api/estimates"
     static func estimate(_ id: String) -> String { "/api/estimates/\(id)" }
+    static func estimatePlan(_ id: String) -> String { "/api/estimates/\(id)/plan" }
     static func estimateSend(_ id: String) -> String { "/api/estimates/\(id)/send" }
     static func estimateFinancing(_ id: String) -> String { "/api/estimates/\(id)/financing" }
     static func estimateSignature(_ id: String) -> String { "/api/estimates/\(id)/signature" }

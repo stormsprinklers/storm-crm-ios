@@ -32,12 +32,12 @@ for source in (app / "api").rglob("route.ts"):
     method_routes.append((pattern, methods))
 contracts = set()
 for source in native.rglob("*.swift"):
-    calls = re.findall(r'\.(get|post|patch|put|delete|uploadImages|uploadMultipart|getData|postRawJSON)\(\s*path:\s*(?:APIPath\.(\w+)|"(/api/[^"\n]+)")', source.read_text())
+    calls = re.findall(r'\.(get|reference|post|patch|put|delete|uploadImages|uploadMultipart|getData|postRawJSON)\(\s*path:\s*(?:APIPath\.(\w+)|"(/api/[^"\n]+)")', source.read_text())
     for method, name, raw in calls:
         path = lookup.get(name, raw)
         if not path: continue
         path = re.sub(r"\\\([^)]*\)", "placeholder", path).split("?")[0]
-        method = {"getData": "GET", "postRawJSON": "POST", "uploadImages": "POST", "uploadMultipart": "POST"}.get(method, method.upper())
+        method = {"reference": "GET", "getData": "GET", "postRawJSON": "POST", "uploadImages": "POST", "uploadMultipart": "POST"}.get(method, method.upper())
         contracts.add((method, path))
 missing_methods = sorted((method, path) for method, path in contracts if not any(pattern.fullmatch(path) and method in methods for pattern, methods in method_routes))
 if missing_methods:

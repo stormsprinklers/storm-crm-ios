@@ -79,7 +79,7 @@ struct HolidayVisitPlanSection: View {
             StormCard {
                 VStack(alignment: .leading, spacing: 8) {
                     StormSectionHeader(title: "Bulb types and colors", systemImage: "lightbulb.2")
-                    Text("Create or approve a holiday lighting quote to attach the home's aerial strand map, bulb types, and colors.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("No lighting plan").foregroundStyle(.secondary)
                 }
             }
         }

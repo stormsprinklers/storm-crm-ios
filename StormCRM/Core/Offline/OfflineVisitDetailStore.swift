@@ -111,6 +111,7 @@ enum OfflineVisitPrefetch {
         } catch {
             return
         }
+        await ReferenceSync.shared.prefetchPlans(visitId: id, api: api)
         if let checklistData = try? await api.getData(path: APIPath.visitChecklists(id)) {
             OfflineVisitDetailStore.saveChecklistsJSON(checklistData, visitId: id)
         }

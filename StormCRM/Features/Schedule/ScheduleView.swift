@@ -36,7 +36,7 @@ final class ScheduleViewModel: ObservableObject {
             let cached = offlineSync?.cachedVisits(from: rangeStart, to: rangeEnd) ?? []
             index(cached)
             if cached.isEmpty {
-                error = "You're offline and no cached schedule is available yet."
+                error = "No saved schedule."
             }
             return
         }
@@ -94,6 +94,7 @@ struct ScheduleCreateContext: Identifiable {
 }
 
 struct ScheduleWeekStrip: View {
+    @Namespace private var highlight
     @Binding var selectedDate: Date
     let weekStart: Date
     let jobCount: (Date) -> Int
@@ -168,7 +169,7 @@ struct ScheduleWeekStrip: View {
         let count = jobCount(day)
 
         Button {
-            selectedDate = calendar.startOfDay(for: day)
+            withAnimation(.snappy(duration: 0.26)) { selectedDate = calendar.startOfDay(for: day) }
         } label: {
             VStack(spacing: 4) {
                 Text(day.formatted(.dateTime.weekday(.narrow)))
@@ -186,6 +187,7 @@ struct ScheduleWeekStrip: View {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 10)
                         .fill(StormTheme.brandNavy)
+                        .matchedGeometryEffect(id: "selected", in: highlight)
                 } else if isToday {
                     RoundedRectangle(cornerRadius: 10)
                         .stroke(StormTheme.sky, lineWidth: 1.5)
@@ -205,7 +207,7 @@ struct ScheduleView: View {
 
     @State private var navigationPath = NavigationPath()
 
-    @State private var colorMode: ScheduleColorMode = .technician
+    @State private var movingForward = true
     @State private var jobToEdit: VisitDTO?
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     @State private var employees: [ScheduleEmployeeDTO] = []
@@ -249,7 +251,7 @@ struct ScheduleView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     if !calendar.isDateInToday(selectedDate) {
                         Button("Today") {
-                            selectedDate = calendar.startOfDay(for: Date())
+                            selectDay(Date())
                         }
                     }
                 }
@@ -339,7 +341,7 @@ struct ScheduleView: View {
     private var scheduleContent: some View {
         VStack(spacing: 0) {
             ScheduleWeekStrip(
-                selectedDate: $selectedDate,
+                selectedDate: Binding(get: { selectedDate }, set: { selectDay($0) }),
                 weekStart: weekStart,
                 jobCount: { viewModel.jobCount(on: $0, assignedTo: selectedEmployeeId, calendar: calendar) }
             ) { delta in
@@ -360,9 +362,9 @@ struct ScheduleView: View {
                 )
             } else {
                 ScheduleDayTimeline(
-                    columns: ScheduleColumn.make(jobsForSelectedDay, filter: selectedEmployeeId, split: canViewOthers),
+                    columns: ScheduleColumn.make(jobsForSelectedDay, filter: selectedEmployeeId, split: canViewOthers, viewerId: env.auth.user?.id),
                     day: calendar.startOfDay(for: selectedDate),
-                    colorMode: colorMode,
+                    movingForward: movingForward,
                     canEdit: canEditSchedule,
                     onTapSlot: { start, technician in
                         guard canEditSchedule else { return }
@@ -428,7 +430,14 @@ struct ScheduleView: View {
 
     private func shiftDay(by delta: Int) {
         guard let newDate = calendar.date(byAdding: .day, value: delta, to: selectedDate) else { return }
-        selectedDate = calendar.startOfDay(for: newDate)
+        selectDay(newDate)
+    }
+
+    private func selectDay(_ date: Date) {
+        let target = calendar.startOfDay(for: date)
+        guard target != selectedDate else { return }
+        movingForward = target > selectedDate
+        selectedDate = target
     }
 }
 
@@ -437,7 +446,9 @@ struct ScheduleView: View {
 private struct ScheduleDayTimeline: View {
     let columns: [ScheduleColumn]
     let day: Date
-    var colorMode: ScheduleColorMode = .technician
+    let movingForward: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.18))) private var drag: CGFloat = 0
     var canEdit: Bool
     var onTapSlot: (Date, String?) -> Void
     var onEdit: (VisitDTO) -> Void
@@ -461,6 +472,7 @@ private struct ScheduleDayTimeline: View {
         GeometryReader { geo in
             let available = max(60, geo.size.width - gutter)
             let width = max(available / CGFloat(columns.count), columns.count > 1 ? 155 : 60)
+            let overflow = width * CGFloat(columns.count) > available + 0.5
             ScrollView {
                 HStack(alignment: .top, spacing: 0) {
                     VStack(spacing: 0) {
@@ -468,35 +480,70 @@ private struct ScheduleDayTimeline: View {
                             Text(hourLabel(hour)).font(.caption2).foregroundStyle(.secondary)
                                 .frame(width: gutter - 6, height: hourHeight, alignment: .topTrailing)
                         }
-                    }.padding(.top, 32)
+                    }.padding(.top, 34).frame(width: gutter)
                     ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: 0) {
-                            ForEach(columns) { column in
-                                lane(column, width: width)
+                        ZStack(alignment: .topLeading) {
+                            LazyHStack(alignment: .top, spacing: 0) {
+                                ForEach(columns) { column in
+                                    lane(column, width: width)
+                                }
                             }
+                            .id(day)
+                            .offset(x: drag)
+                            .transition(reduceMotion ? .opacity : .push(from: movingForward ? .trailing : .leading))
                         }
                     }
                     .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                    .frame(height: contentHeight + 32)
+                    .frame(height: contentHeight + 34)
                 }
                 .overlay(alignment: .topLeading) {
                     if calendar.isDateInToday(day) {
                         TimelineView(.periodic(from: .now, by: 60)) { timeline in
                             nowIndicator(at: timeline.date, width: geo.size.width)
-                        }.offset(y: 32).allowsHitTesting(false)
+                        }.offset(y: 34).allowsHitTesting(false)
                     }
                 }
             }
-            .modifier(ScheduleHorizontalSwipe { delta in
-                if width * CGFloat(columns.count) <= available + 0.5 { onShiftDay(delta) }
-            })
+            .coordinateSpace(name: "scheduleVertical")
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12)
+                    .updating($drag) { value, offset, _ in
+                        guard !reduceMotion, !overflow || value.startLocation.x < gutter,
+                              abs(value.translation.width) > abs(value.translation.height) * 1.4 else { return }
+                        offset = max(-available, min(available, value.translation.width)) * 0.6
+                    }
+                    .onEnded { value in
+                        // Wide days reserve the lanes for panning. Swipe the hour gutter to change days.
+                        guard !overflow || value.startLocation.x < gutter else { return }
+                        let dx = value.translation.width
+                        guard abs(dx) > abs(value.translation.height) * 1.4,
+                              max(abs(dx), abs(value.predictedEndTranslation.width)) > 48 else { return }
+                        let duration = max(0.14, 0.34 - min(1, Double(abs(value.velocity.width)) / 1600) * 0.20)
+                        withAnimation(reduceMotion ? nil : .snappy(duration: duration)) {
+                            onShiftDay(dx < 0 ? 1 : -1)
+                        }
+                    }
+            )
+            .accessibilityAction(named: "Previous day") { onShiftDay(-1) }
+            .accessibilityAction(named: "Next day") { onShiftDay(1) }
         }
     }
 
     private func lane(_ column: ScheduleColumn, width: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            Text(column.name).font(.caption.bold()).lineLimit(1)
-                .frame(width: width, height: 32).background(.thinMaterial)
+        let accent = Color(hex: column.color) ?? Color(hex: "#64748B") ?? .gray
+        return VStack(spacing: 0) {
+            Text(column.name)
+                .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(ScheduleColors.headerText(on: accent))
+                .padding(.horizontal, 4)
+                .frame(width: width, height: 34)
+                .background(column.name.isEmpty ? Color(.systemBackground) : accent)
+                .overlay(alignment: .trailing) { Divider() }
+                .visualEffect { content, geometry in
+                    // Keep the label inside its horizontal lane and pin it only on the vertical axis.
+                    content.offset(y: max(0, -geometry.frame(in: .named("scheduleVertical")).minY))
+                }
+                .zIndex(1)
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
                     ForEach(hourLanes, id: \.self) { hour in
@@ -513,7 +560,7 @@ private struct ScheduleDayTimeline: View {
                 }.padding(.vertical, vPadding)
                 ForEach(column.items) { item in
                     let slot = width / CGFloat(item.count)
-                    jobBlock(item.job, laneWidth: max(1, slot - 3))
+                    jobBlock(item.job, accent: accent, laneWidth: max(1, slot - 3))
                         .offset(x: CGFloat(item.index) * slot)
                 }
             }
@@ -527,10 +574,10 @@ private struct ScheduleDayTimeline: View {
     }
 
     @ViewBuilder
-    private func jobBlock(_ job: VisitDTO, laneWidth: CGFloat) -> some View {
+    private func jobBlock(_ job: VisitDTO, accent: Color, laneWidth: CGFloat) -> some View {
         let layout = blockLayout(for: job)
         NavigationLink(value: job) {
-            ScheduleTimelineBlock(job: job, colorMode: colorMode, compact: layout.height < 52)
+            ScheduleTimelineBlock(job: job, accent: accent, compact: layout.height < 52)
                 .frame(width: laneWidth, height: layout.height, alignment: .topLeading)
                 .clipped()
         }
@@ -606,16 +653,15 @@ private struct ScheduleDayTimeline: View {
 
 private struct ScheduleTimelineBlock: View {
     let job: VisitDTO
-    var colorMode: ScheduleColorMode
+    let accent: Color
     var compact: Bool
-
-    private var accent: Color { ScheduleColors.accentColor(for: job, mode: colorMode) }
+    private var completed: Bool { job.status == "COMPLETED" }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            RoundedRectangle(cornerRadius: 2).fill(accent).frame(width: 3)
+            RoundedRectangle(cornerRadius: 2).fill(accent.opacity(completed ? 0.4 : 1)).frame(width: 3)
             VStack(alignment: .leading, spacing: 2) {
-                Text(appointmentTitle)
+                Text(completed ? "✓ " + appointmentTitle : appointmentTitle)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(StormTheme.navy)
                     .lineLimit(1)
@@ -637,8 +683,8 @@ private struct ScheduleTimelineBlock: View {
         }
         .padding(5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(ScheduleColors.backgroundColor(for: job, mode: colorMode))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.4), lineWidth: 1))
+        .background(accent.opacity(completed ? 0.08 : 0.24))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(completed ? 0.2 : 0.55), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
@@ -696,25 +742,35 @@ private struct ScheduleColumn: Identifiable {
     let id: String
     let name: String
     let technician: String?
+    let color: String?
     let items: [Item]
 
-    static func make(_ jobs: [VisitDTO], filter: String, split: Bool) -> [Self] {
+    static func make(_ jobs: [VisitDTO], filter: String, split: Bool, viewerId: String? = nil) -> [Self] {
         var groups: [String: [VisitDTO]] = [:]
         var names: [String: String] = [:]
+        var colors: [String: String] = [:]
         for job in jobs {
             let people = (job.assignedUsers ?? []) + [job.assignedUser].compactMap { $0 }
             var seen = Set<String>()
             for person in people where split && (filter.isEmpty || filter == person.id) && seen.insert(person.id).inserted {
                 names[person.id] = person.name
+                if let color = person.color { colors[person.id] = color }
                 groups[person.id, default: []].append(job)
             }
             if seen.isEmpty {
                 let key = split ? "crew:" + (job.crew?.id ?? "") : "mine"
+                if split {
+                    colors[key] = job.crew?.color
+                } else if let color = people.first(where: { $0.id == viewerId })?.color {
+                    colors[key] = color
+                } else if colors[key] == nil {
+                    colors[key] = job.assignedUser?.color ?? job.crew?.color
+                }
                 names[key] = split ? (job.crew?.name ?? "Unassigned") : "My schedule"
                 groups[key, default: []].append(job)
             }
         }
-        if groups.isEmpty { return [Self(id: "empty", name: "", technician: nil, items: [])] }
+        if groups.isEmpty { return [Self(id: "empty", name: "", technician: nil, color: nil, items: [])] }
         return groups.map { key, visits in
             let ordered = visits.compactMap { job -> (VisitDTO, Date, Date)? in
                 guard let start = APIDateFormatting.parse(job.startAt) else { return nil }
@@ -722,7 +778,7 @@ private struct ScheduleColumn: Identifiable {
             }.sorted { $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 < $1.1 }
             let slots = ScheduleTimelineGeometry.slots(ordered.map { ($0.1, $0.2) })
             let items = zip(ordered, slots).map { Item(job: $0.0.0, index: $0.1.index, count: $0.1.count) }
-            return Self(id: key, name: names[key] ?? "", technician: split && !key.hasPrefix("crew:") ? key : nil, items: items)
+            return Self(id: key, name: names[key] ?? "", technician: split && !key.hasPrefix("crew:") ? key : nil, color: colors[key], items: items)
         }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
     }
 }
